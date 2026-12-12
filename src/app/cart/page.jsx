@@ -5,25 +5,30 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Trash2, Plus, Minus, ShoppingBag, ArrowLeft } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { getAuthUser } from "@/lib/auth";
+import { getCartItems, saveCartItems } from "@/lib/cart";
 
-const CART_STORAGE_KEY = "pizzahub_cart";
+const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+const TODAY = new Date().toISOString().split("T")[0];
 
 export default function CartPage() {
     const router = useRouter();
     const [items, setItems] = useState([]);
-    const [customerName, setCustomerName] = useState("");
-    const [address, setAddress] = useState("");
+    const [user, setUser] = useState(null);
+    const [deliveryDate, setDeliveryDate] = useState(TODAY);
+    const [deliveryAddress, setDeliveryAddress] = useState("");
+    const [notes, setNotes] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [message, setMessage] = useState("");
 
     useEffect(() => {
-        const saved = JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || "[]");
-        setItems(saved);
+        setItems(getCartItems());
+        setUser(getAuthUser());
     }, []);
 
     function syncItems(next) {
         setItems(next);
-        localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(next));
+        saveCartItems(next);
     }
 
     function updateQty(id, delta) {
@@ -41,32 +46,64 @@ export default function CartPage() {
         (sum, item) => sum + Number(item.price || 0) * Number(item.qty || 1),
         0
     );
-    const deliveryFee = items.length > 0 ? 2.5 : 0;
-    const total = subtotal + deliveryFee;
 
     async function handleCheckout(e) {
         e.preventDefault();
         if (items.length === 0) return;
 
+        if (!user) {
+            setMessage("Please sign in as a customer before placing an order.");
+            return;
+        }
+
+        if (user.role !== "customer") {
+            setMessage(`Current role is "${user.role}". Only customer accounts can place orders.`);
+            return;
+        }
+
+        const cleanAddress = deliveryAddress.trim();
+        if (!deliveryDate || !cleanAddress) {
+            setMessage("Delivery date and address are required.");
+            return;
+        }
+
         setSubmitting(true);
         setMessage("");
 
-        try {
-            await apiFetch("/api/orders", {
-                method: "POST",
-                body: JSON.stringify({
-                    customerName,
-                    address,
-                    items,
-                    total,
-                }),
-            });
-            syncItems([]);
+        const remaining = [];
+        const errors = [];
+
+        for (const item of items) {
+            if (!OBJECT_ID_RE.test(String(item.id || ""))) {
+                remaining.push(item);
+                errors.push(`${item.name}: sample item cannot be ordered from server.`);
+                continue;
+            }
+
+            try {
+                await apiFetch("/api/orders", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        itemId: item.id,
+                        quantity: Math.min(50, Math.max(1, Number(item.qty || 1))),
+                        deliveryDate,
+                        deliveryAddress: cleanAddress,
+                        notes: notes.trim(),
+                    }),
+                });
+            } catch (err) {
+                remaining.push(item);
+                errors.push(`${item.name}: ${err.message}`);
+            }
+        }
+
+        syncItems(remaining);
+        setSubmitting(false);
+
+        if (errors.length === 0) {
             router.push("/orders");
-        } catch (err) {
-            setMessage(err.message || "Could not place order. Check backend server.");
-        } finally {
-            setSubmitting(false);
+        } else {
+            setMessage(errors.join(" | "));
         }
     }
 
@@ -78,7 +115,7 @@ export default function CartPage() {
                         Your Cart
                     </h1>
                     <p className="text-sm text-stone-600">
-                        Review items and enter delivery details.
+                        Each item submits as an order to `/api/orders` (server calculates total).
                     </p>
                 </div>
 
@@ -154,20 +191,28 @@ export default function CartPage() {
 
                     <form
                         onSubmit={handleCheckout}
-                        className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 h-fit"
+                        className="h-fit space-y-4 rounded-2xl border border-stone-200 bg-white p-5"
                     >
                         <h2 className="text-lg font-semibold text-stone-900">Checkout</h2>
 
+                        {!user && (
+                            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                                Sign in required.{" "}
+                                <Link href="/login" className="font-semibold underline">
+                                    Go to Login
+                                </Link>
+                            </p>
+                        )}
+
                         <div>
                             <label className="block text-sm font-medium text-stone-700">
-                                Your Name
+                                Delivery Date
                             </label>
                             <input
-                                type="text"
+                                type="date"
                                 required
-                                value={customerName}
-                                onChange={(e) => setCustomerName(e.target.value)}
-                                placeholder="Ananna"
+                                value={deliveryDate}
+                                onChange={(e) => setDeliveryDate(e.target.value)}
                                 className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
                             />
                         </div>
@@ -179,26 +224,29 @@ export default function CartPage() {
                             <textarea
                                 required
                                 rows={3}
-                                value={address}
-                                onChange={(e) => setAddress(e.target.value)}
+                                value={deliveryAddress}
+                                onChange={(e) => setDeliveryAddress(e.target.value)}
                                 placeholder="House, road, area..."
                                 className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
                             />
                         </div>
 
-                        <div className="space-y-1.5 border-t border-stone-100 pt-3 text-sm">
-                            <div className="flex justify-between text-stone-600">
-                                <span>Subtotal</span>
-                                <span>${subtotal.toFixed(2)}</span>
-                            </div>
-                            <div className="flex justify-between text-stone-600">
-                                <span>Delivery</span>
-                                <span>${deliveryFee.toFixed(2)}</span>
-                            </div>
-                            <div className="flex justify-between text-base font-bold text-stone-900">
-                                <span>Total</span>
-                                <span>${total.toFixed(2)}</span>
-                            </div>
+                        <div>
+                            <label className="block text-sm font-medium text-stone-700">
+                                Notes (optional)
+                            </label>
+                            <input
+                                type="text"
+                                value={notes}
+                                onChange={(e) => setNotes(e.target.value)}
+                                placeholder="Extra chili flakes, call on arrival"
+                                className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                            />
+                        </div>
+
+                        <div className="flex justify-between border-t border-stone-100 pt-3 text-base font-bold text-stone-900">
+                            <span>Estimated Subtotal</span>
+                            <span>${subtotal.toFixed(2)}</span>
                         </div>
 
                         {message && (

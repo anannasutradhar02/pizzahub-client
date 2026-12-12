@@ -7,7 +7,9 @@ import { apiFetch } from "@/lib/api";
 
 const STATUS_BADGE = {
     pending: "bg-amber-100 text-amber-800",
+    confirmed: "bg-sky-100 text-sky-800",
     preparing: "bg-blue-100 text-blue-800",
+    out_for_delivery: "bg-purple-100 text-purple-800",
     delivered: "bg-emerald-100 text-emerald-800",
     cancelled: "bg-red-100 text-red-800",
 };
@@ -16,16 +18,16 @@ export default function OrdersPage() {
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [busyId, setBusyId] = useState("");
 
     async function loadOrders() {
         setLoading(true);
         setError("");
         try {
-            const data = await apiFetch("/api/orders");
-            const list = Array.isArray(data) ? data : data?.orders ?? [];
-            setOrders(list);
+            const data = await apiFetch("/api/orders/mine");
+            setOrders(Array.isArray(data?.orders) ? data.orders : []);
         } catch (err) {
-            setError(err.message || "Could not load orders from server.");
+            setError(err.message || "Could not load orders.");
             setOrders([]);
         } finally {
             setLoading(false);
@@ -36,6 +38,23 @@ export default function OrdersPage() {
         loadOrders();
     }, []);
 
+    async function handleCancel(orderId) {
+        setBusyId(orderId);
+        try {
+            const data = await apiFetch(`/api/orders/${orderId}/status`, {
+                method: "PATCH",
+                body: JSON.stringify({ status: "cancelled" }),
+            });
+            setOrders((prev) =>
+                prev.map((o) => ((o._id || o.id) === orderId ? data.order : o))
+            );
+        } catch (err) {
+            setError(err.message || "Could not cancel order.");
+        } finally {
+            setBusyId("");
+        }
+    }
+
     return (
         <section className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -44,7 +63,7 @@ export default function OrdersPage() {
                         Your Orders
                     </h1>
                     <p className="text-sm text-stone-600">
-                        Track status and review past pizza orders.
+                        Fetched from `/api/orders/mine` for your customer account.
                     </p>
                 </div>
 
@@ -69,7 +88,10 @@ export default function OrdersPage() {
 
             {error && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                    {error}
+                    {error}{" "}
+                    <Link href="/login" className="font-semibold underline">
+                        Login
+                    </Link>
                 </div>
             )}
 
@@ -99,9 +121,8 @@ export default function OrdersPage() {
                 <div className="space-y-4">
                     {orders.map((order) => {
                         const id = order._id || order.id;
-                        const status = (order.status || "pending").toLowerCase();
-                        const badgeStyle =
-                            STATUS_BADGE[status] || "bg-stone-100 text-stone-800";
+                        const status = String(order.status || "pending").toLowerCase();
+                        const badgeStyle = STATUS_BADGE[status] || "bg-stone-100 text-stone-800";
 
                         return (
                             <article
@@ -110,11 +131,9 @@ export default function OrdersPage() {
                             >
                                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
                                     <div>
-                                        <p className="text-xs font-medium text-stone-500">
-                                            Order #{id}
-                                        </p>
+                                        <p className="text-xs font-medium text-stone-500">Order #{id}</p>
                                         <h2 className="font-semibold text-stone-900">
-                                            {order.customerName || "Customer"}
+                                            {order.itemName || "Pizza Item"} × {order.quantity || 1}
                                         </h2>
                                     </div>
 
@@ -122,40 +141,33 @@ export default function OrdersPage() {
                                         <span
                                             className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${badgeStyle}`}
                                         >
-                                            {status}
+                                            {status.replaceAll("_", " ")}
                                         </span>
                                         <span className="text-base font-bold text-stone-900">
-                                            ${Number(order.total ?? 0).toFixed(2)}
+                                            ${Number(order.totalAmount ?? 0).toFixed(2)}
                                         </span>
                                     </div>
                                 </div>
 
-                                {order.address && (
-                                    <p className="mt-2.5 text-xs text-stone-500">
-                                        Deliver to: {order.address}
-                                    </p>
-                                )}
+                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
+                                    <div>
+                                        {order.deliveryDate && <span>Date: {order.deliveryDate}</span>}
+                                        {order.deliveryAddress && (
+                                            <span className="ml-3">Address: {order.deliveryAddress}</span>
+                                        )}
+                                    </div>
 
-                                {Array.isArray(order.items) && order.items.length > 0 && (
-                                    <ul className="mt-3 space-y-1 text-sm text-stone-700">
-                                        {order.items.map((item, idx) => (
-                                            <li
-                                                key={item.id || idx}
-                                                className="flex justify-between"
-                                            >
-                                                <span>
-                                                    {item.name} × {item.qty}
-                                                </span>
-                                                <span>
-                                                    $
-                                                    {(
-                                                        Number(item.price || 0) * Number(item.qty || 1)
-                                                    ).toFixed(2)}
-                                                </span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
+                                    {status === "pending" && (
+                                        <button
+                                            type="button"
+                                            disabled={busyId === id}
+                                            onClick={() => handleCancel(id)}
+                                            className="rounded-lg border border-red-200 px-3 py-1 font-medium text-red-600 hover:bg-red-50 disabled:opacity-60"
+                                        >
+                                            {busyId === id ? "Cancelling..." : "Cancel Order"}
+                                        </button>
+                                    )}
+                                </div>
                             </article>
                         );
                     })}
