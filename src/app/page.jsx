@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { addPizzaToCart } from "@/lib/cart";
 import PizzaCard from "@/components/PizzaCard";
-
-const CART_STORAGE_KEY = "pizzahub_cart";
 
 const FALLBACK_PIZZAS = [
     {
@@ -60,26 +59,7 @@ export default function HomePage() {
     }, []);
 
     function handleAddToCart(pizza) {
-        const id = pizza._id || pizza.id || pizza.name;
-        const current = JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || "[]");
-        const existing = current.find((item) => item.id === id);
-
-        const updated = existing
-            ? current.map((item) =>
-                item.id === id ? { ...item, qty: item.qty + 1 } : item
-            )
-            : [
-                ...current,
-                {
-                    id,
-                    name: pizza.name,
-                    price: Number(pizza.price ?? 0),
-                    image: pizza.image || "",
-                    qty: 1,
-                },
-            ];
-
-        localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(updated));
+        addPizzaToCart(pizza);
         setToast(`${pizza.name} added to cart`);
         setTimeout(() => setToast(""), 2000);
     }
