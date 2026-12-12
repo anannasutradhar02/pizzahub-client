@@ -2,38 +2,71 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Pizza, ShoppingCart, ClipboardList, UtensilsCrossed } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+    Pizza,
+    ShoppingCart,
+    ClipboardList,
+    UtensilsCrossed,
+    CreditCard,
+    PackageCheck,
+    LogIn,
+    LogOut,
+} from "lucide-react";
 import { getCartCount, getCartItems } from "@/lib/cart";
-
-const navItems = [
-    { href: "/", label: "Menu", icon: UtensilsCrossed },
-    { href: "/cart", label: "Cart", icon: ShoppingCart, showCount: true },
-    { href: "/orders", label: "Orders", icon: ClipboardList },
-];
+import { clearAuthSession, getAuthUser } from "@/lib/auth";
 
 export default function Navbar() {
     const pathname = usePathname();
+    const router = useRouter();
     const [cartCount, setCartCount] = useState(0);
+    const [user, setUser] = useState(null);
 
     useEffect(() => {
-        function syncCount() {
+        function syncState() {
             setCartCount(getCartCount(getCartItems()));
+            setUser(getAuthUser());
         }
 
-        syncCount();
-        window.addEventListener("pizzahub-cart-updated", syncCount);
-        window.addEventListener("storage", syncCount);
+        syncState();
+        window.addEventListener("pizzahub-cart-updated", syncState);
+        window.addEventListener("pizzahub-auth-updated", syncState);
+        window.addEventListener("storage", syncState);
 
         return () => {
-            window.removeEventListener("pizzahub-cart-updated", syncCount);
-            window.removeEventListener("storage", syncCount);
+            window.removeEventListener("pizzahub-cart-updated", syncState);
+            window.removeEventListener("pizzahub-auth-updated", syncState);
+            window.removeEventListener("storage", syncState);
         };
     }, []);
 
+    function handleLogout() {
+        clearAuthSession();
+        router.push("/login");
+    }
+
+    const navItems = [
+        { href: "/", label: "Menu", icon: UtensilsCrossed },
+        ...(user?.role === "vendor"
+            ? [
+                { href: "/dashboard/vendor/menu", label: "My Menu", icon: Pizza },
+                { href: "/dashboard/vendor/orders", label: "Vendor Orders", icon: PackageCheck },
+                { href: "/dashboard/vendor/billing", label: "Billing", icon: CreditCard },
+            ]
+            : user?.role === "admin"
+                ? [
+                    { href: "/dashboard/vendor/orders", label: "All Orders", icon: PackageCheck },
+                    { href: "/dashboard/vendor/billing", label: "Transactions", icon: CreditCard },
+                ]
+                : [
+                    { href: "/cart", label: "Cart", icon: ShoppingCart, showCount: true },
+                    { href: "/orders", label: "Orders", icon: ClipboardList },
+                ]),
+    ];
+
     return (
         <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
-            <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <Link
                     href="/"
                     className="flex items-center gap-2 text-xl font-bold tracking-tight text-orange-600"
@@ -42,7 +75,7 @@ export default function Navbar() {
                     <span>PizzaHub</span>
                 </Link>
 
-                <nav className="flex items-center gap-1 sm:gap-2">
+                <nav className="flex flex-wrap items-center gap-1 sm:gap-2">
                     {navItems.map(({ href, label, icon: Icon, showCount }) => {
                         const active = pathname === href;
                         return (
@@ -69,6 +102,29 @@ export default function Navbar() {
                             </Link>
                         );
                     })}
+
+                    {user ? (
+                        <button
+                            type="button"
+                            onClick={handleLogout}
+                            className="flex items-center gap-1.5 rounded-lg border border-stone-200 px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50"
+                            title={`${user.email} (${user.role})`}
+                        >
+                            <LogOut className="h-4 w-4" />
+                            <span>Logout</span>
+                        </button>
+                    ) : (
+                        <Link
+                            href="/login"
+                            className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition ${pathname === "/login"
+                                    ? "bg-orange-600 text-white"
+                                    : "border border-stone-200 text-stone-700 hover:bg-stone-50"
+                                }`}
+                        >
+                            <LogIn className="h-4 w-4" />
+                            <span>Login</span>
+                        </Link>
+                    )}
                 </nav>
             </div>
         </header>
