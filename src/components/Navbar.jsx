@@ -10,6 +10,7 @@ import {
     UtensilsCrossed,
     CreditCard,
     PackageCheck,
+    ShieldCheck,
     LogIn,
     LogOut,
 } from "lucide-react";
@@ -55,6 +56,7 @@ export default function Navbar() {
             ]
             : user?.role === "admin"
                 ? [
+                    { href: "/dashboard/admin", label: "Admin", icon: ShieldCheck },
                     { href: "/dashboard/vendor/orders", label: "All Orders", icon: PackageCheck },
                     { href: "/dashboard/vendor/billing", label: "Transactions", icon: CreditCard },
                 ]

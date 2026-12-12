@@ -14,6 +14,16 @@ export default function LoginPage() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
 
+    function redirectByRole(user) {
+        if (user?.role === "admin") {
+            router.push("/dashboard/admin");
+        } else if (user?.role === "vendor") {
+            router.push("/dashboard/vendor/menu");
+        } else {
+            router.push("/");
+        }
+    }
+
     async function handleSubmit(e) {
         e.preventDefault();
         setLoading(true);
@@ -32,7 +42,7 @@ export default function LoginPage() {
             });
 
             setAuthSession(data.token, data.user);
-            router.push(data.user?.role === "vendor" ? "/dashboard/vendor/billing" : "/");
+            redirectByRole(data.user);
         } catch (err) {
             setError(err.message || "Authentication failed.");
         } finally {
@@ -46,7 +56,7 @@ export default function LoginPage() {
         try {
             const data = await apiFetch("/api/auth/session-token", { method: "POST" });
             setAuthSession(data.token, data.user);
-            router.push("/");
+            redirectByRole(data.user);
         } catch (err) {
             setError(err.message || "No active Better Auth session found.");
         } finally {
