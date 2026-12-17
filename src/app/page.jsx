@@ -1,292 +1,242 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+    Flame,
+    ArrowRight,
+    ShoppingBag,
+    Store,
+    ShieldCheck,
+    MapPin,
+} from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { addPizzaToCart } from "@/lib/cart";
-import PizzaCard from "@/components/PizzaCard";
 
-const FALLBACK_PIZZAS = [
-    {
-        _id: "fallback-1",
-        name: "Margherita Classic",
-        price: 10.99,
-        description: "San Marzano tomato sauce, fresh mozzarella, sweet basil, olive oil.",
-    },
-    {
-        _id: "fallback-2",
-        name: "Pepperoni Feast",
-        price: 13.99,
-        description: "Crispy pepperoni cups, melted mozzarella, oregano crust.",
-    },
-    {
-        _id: "fallback-3",
-        name: "Garden Veggie",
-        price: 12.49,
-        description: "Roasted bell peppers, red onions, mushrooms, black olives.",
-    },
-];
+function getItemImage(item) {
+    if (Array.isArray(item?.images) && item.images.length > 0) {
+        return item.images[0];
+    }
+    return item?.imageUrl || item?.image || "";
+}
+
+function isApprovedActive(item) {
+    const status = String(item?.status || "approved").toLowerCase();
+    return status === "approved" && item?.isActive !== false;
+}
 
 export default function HomePage() {
-    const [pizzas, setPizzas] = useState([]);
+    const [featuredItems, setFeaturedItems] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState("");
-    const [toast, setToast] = useState("");
 
     useEffect(() => {
         let active = true;
 
-        async function loadPizzas() {
+        async function loadFeatured() {
+            setLoading(true);
             try {
-                const data = await apiFetch("/api/pizzas");
-                const list = Array.isArray(data) ? data : data?.pizzas ?? [];
+                const data = await apiFetch("/api/menu");
+                const rawList = Array.isArray(data?.items)
+                    ? data.items
+                    : Array.isArray(data?.menuItems)
+                        ? data.menuItems
+                        : Array.isArray(data)
+                            ? data
+                            : [];
+
                 if (active) {
-                    setPizzas(list.length > 0 ? list : FALLBACK_PIZZAS);
+                    setFeaturedItems(rawList.filter(isApprovedActive).slice(0, 3));
                 }
-            } catch (err) {
-                if (active) {
-                    setError(err.message || "Could not load menu from server.");
-                    setPizzas(FALLBACK_PIZZAS);
-                }
+            } catch {
+                if (active) setFeaturedItems([]);
             } finally {
                 if (active) setLoading(false);
             }
         }
 
-        loadPizzas();
+        loadFeatured();
         return () => {
             active = false;
         };
     }, []);
 
-    function handleAddToCart(pizza) {
-        addPizzaToCart(pizza);
-        setToast(`${pizza.name} added to cart`);
-        setTimeout(() => setToast(""), 2000);
-    }
-
     return (
-        <section className="space-y-6">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-stone-900">
-                        Fresh Pizza Menu
-                    </h1>
-                    <p className="text-sm text-stone-600">
-                        Hand-stretched dough, baked hot to order.
-                    </p>
+        <div className="space-y-16 pb-16">
+            <section className="border-b border-orange-100 bg-gradient-to-b from-orange-50/90 to-white">
+                <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-8 px-4 py-14 sm:px-6 lg:flex-row lg:items-center lg:py-20">
+                    <div className="max-w-2xl space-y-5">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-100 px-3.5 py-1 text-xs font-bold text-orange-700">
+                            <Flame className="h-3.5 w-3.5" />
+                            <span>Wood-Fired Flavor & Local Kitchens</span>
+                        </span>
+
+                        <h1 className="text-4xl font-extrabold tracking-tight text-stone-900 sm:text-5xl">
+                            Order Fresh Pizzas or Grow Your{" "}
+                            <span className="text-orange-600">Pizza Kitchen</span> on PizzaHub
+                        </h1>
+
+                        <p className="text-base leading-relaxed text-stone-600">
+                            Discover approved pizzas from trusted local vendors, place orders
+                            with scheduled delivery, or manage your own pizza menu with free
+                            and premium vendor plans.
+                        </p>
+
+                        <div className="flex flex-wrap gap-3 pt-1">
+                            <Link
+                                href="/menu"
+                                className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-700"
+                            >
+                                <span>Explore Menu</span>
+                                <ArrowRight className="h-4 w-4" />
+                            </Link>
+
+                            <Link
+                                href="/register"
+                                className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-5 py-3 text-sm font-semibold text-stone-800 transition hover:border-orange-300 hover:bg-orange-50/50"
+                            >
+                                <span>Create Account</span>
+                            </Link>
+                        </div>
+                    </div>
+
+                    <div className="w-full max-w-md rounded-3xl border border-orange-100 bg-white p-6 shadow-sm">
+                        <p className="text-xs font-bold uppercase tracking-wider text-orange-600">
+                            Why PizzaHub
+                        </p>
+                        <h2 className="mt-1 text-xl font-bold text-stone-900">
+                            Built for Customers, Vendors & Admins
+                        </h2>
+                        <ul className="mt-4 space-y-3.5 text-sm text-stone-600">
+                            <li className="flex items-start gap-3">
+                                <ShoppingBag className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" />
+                                <span>
+                                    Browse verified menu items, schedule delivery dates, and
+                                    track or cancel pending orders.
+                                </span>
+                            </li>
+                            <li className="flex items-start gap-3">
+                                <Store className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" />
+                                <span>
+                                    Start free with up to 5 menu items or upgrade to Premium for
+                                    unlimited listings and order fulfillment.
+                                </span>
+                            </li>
+                            <li className="flex items-start gap-3">
+                                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" />
+                                <span>
+                                    Admin review ensures every public menu item is approved and
+                                    user roles stay properly managed.
+                                </span>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <section className="mx-auto max-w-6xl space-y-6 px-4 sm:px-6">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <span className="text-xs font-semibold uppercase tracking-wider text-orange-600">
+                            Featured Selection
+                        </span>
+                        <h2 className="mt-1 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
+                            Popular on the Menu
+                        </h2>
+                    </div>
+
+                    <Link
+                        href="/menu"
+                        className="inline-flex items-center gap-1 text-sm font-semibold text-orange-600 hover:underline"
+                    >
+                        <span>View Full Menu</span>
+                        <ArrowRight className="h-4 w-4" />
+                    </Link>
                 </div>
 
-                {toast && (
-                    <div className="rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm">
-                        {toast}
+                {loading ? (
+                    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                        {[1, 2, 3].map((n) => (
+                            <div
+                                key={n}
+                                className="h-72 animate-pulse rounded-2xl border border-orange-100 bg-white"
+                            />
+                        ))}
+                    </div>
+                ) : featuredItems.length === 0 ? (
+                    <div className="rounded-2xl border border-orange-100 bg-white p-10 text-center">
+                        <p className="text-base font-semibold text-stone-800">
+                            Approved pizzas will appear here as vendors publish their menus
+                        </p>
+                        <Link
+                            href="/menu"
+                            className="mt-4 inline-block rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700"
+                        >
+                            Go to Menu Page
+                        </Link>
+                    </div>
+                ) : (
+                    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                        {featuredItems.map((item) => {
+                            const id = item._id || item.id;
+                            const img = getItemImage(item);
+
+                            return (
+                                <article
+                                    key={id}
+                                    className="flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-orange-100 bg-white shadow-sm"
+                                >
+                                    <div>
+                                        <div className="h-44 w-full overflow-hidden bg-orange-50">
+                                            {img ? (
+                                                <img
+                                                    src={img}
+                                                    alt={item.itemName || "Pizza"}
+                                                    className="h-full w-full object-cover"
+                                                />
+                                            ) : (
+                                                <div className="flex h-full w-full items-center justify-center text-xs text-stone-400">
+                                                    No Image
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="space-y-2 p-5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700">
+                                                    {item.category || "Pizza"}
+                                                </span>
+                                                <span className="text-base font-extrabold text-stone-900">
+                                                    ${Number(item.price ?? 0).toFixed(2)}
+                                                </span>
+                                            </div>
+
+                                            <h3 className="line-clamp-1 text-lg font-bold text-stone-900">
+                                                {item.itemName || "Pizza Item"}
+                                            </h3>
+
+                                            {item.location && (
+                                                <p className="flex items-center gap-1 text-xs text-stone-500">
+                                                    <MapPin className="h-3.5 w-3.5 text-orange-600" />
+                                                    <span className="truncate">{item.location}</span>
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="border-t border-stone-100 p-4">
+                                        <Link
+                                            href={`/menu/${id}`}
+                                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-orange-600"
+                                        >
+                                            <span>Order Now</span>
+                                            <ArrowRight className="h-3.5 w-3.5" />
+                                        </Link>
+                                    </div>
+                                </article>
+                            );
+                        })}
                     </div>
                 )}
-            </div>
-
-            {error && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                    Showing sample menu ({error})
-                </div>
-            )}
-
-            {loading ? (
-                <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    {[1, 2, 3].map((n) => (
-                        <div
-                            key={n}
-                            className="h-72 animate-pulse rounded-2xl border border-stone-200 bg-white"
-                        />
-                    ))}
-                </div>
-            ) : (
-                <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    {pizzas.map((pizza) => (
-                        <PizzaCard
-                            key={pizza._id || pizza.id || pizza.name}
-                            pizza={pizza}
-                            onAddToCart={handleAddToCart}
-                        />
-                    ))}
-                </div>
-            )}
-        </section>
-    );
-} "use client";
-
-import { useEffect, useState } from "react";
-import { Search } from "lucide-react";
-import { apiFetch } from "@/lib/api";
-import { addPizzaToCart } from "@/lib/cart";
-import PizzaCard from "@/components/PizzaCard";
-
-const FALLBACK_MENU = [
-    {
-        _id: "fallback-1",
-        itemName: "Margherita Classic",
-        price: 10.99,
-        category: "classic",
-        location: "Dhaka",
-        description: "San Marzano tomato sauce, fresh mozzarella, sweet basil, olive oil.",
-        isFeatured: true,
-    },
-    {
-        _id: "fallback-2",
-        itemName: "Pepperoni Feast",
-        price: 13.99,
-        category: "meat",
-        location: "Dhaka",
-        description: "Crispy pepperoni cups, melted mozzarella, oregano crust.",
-        isFeatured: true,
-    },
-    {
-        _id: "fallback-3",
-        itemName: "Garden Veggie",
-        price: 12.49,
-        category: "veggie",
-        location: "Dhaka",
-        description: "Roasted bell peppers, red onions, mushrooms, black olives.",
-        isFeatured: false,
-    },
-];
-
-export default function HomePage() {
-    const [items, setItems] = useState([]);
-    const [search, setSearch] = useState("");
-    const [category, setCategory] = useState("all");
-    const [sort, setSort] = useState("featured");
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState("");
-    const [toast, setToast] = useState("");
-
-    useEffect(() => {
-        let active = true;
-
-        async function loadMenu() {
-            setLoading(true);
-            setError("");
-
-            try {
-                const params = new URLSearchParams({ limit: "12" });
-                if (category !== "all") params.set("category", category);
-                if (search.trim()) params.set("search", search.trim());
-                if (sort !== "featured") params.set("sort", sort);
-
-                const data = await apiFetch(`/api/menu?${params.toString()}`);
-                const list = Array.isArray(data?.items) ? data.items : [];
-
-                if (active) {
-                    setItems(list.length > 0 ? list : FALLBACK_MENU);
-                }
-            } catch (err) {
-                if (active) {
-                    setError(err.message || "Could not load menu from server.");
-                    setItems(FALLBACK_MENU);
-                }
-            } finally {
-                if (active) setLoading(false);
-            }
-        }
-
-        loadMenu();
-        return () => {
-            active = false;
-        };
-    }, [category, search, sort]);
-
-    function handleAddToCart(item) {
-        addPizzaToCart({
-            ...item,
-            name: item.itemName || item.name,
-            image: item.imageUrl || item.image || "",
-        });
-        setToast(`${item.itemName || item.name} added to cart`);
-        setTimeout(() => setToast(""), 2000);
-    }
-
-    return (
-        <section className="space-y-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-stone-900">
-                        Fresh Pizza Menu
-                    </h1>
-                    <p className="text-sm text-stone-600">
-                        Approved items from `/api/menu` with search, filter, and sort.
-                    </p>
-                </div>
-
-                {toast && (
-                    <div className="rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm">
-                        {toast}
-                    </div>
-                )}
-            </div>
-
-            <div className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:grid-cols-3">
-                <label className="relative block">
-                    <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-stone-400" />
-                    <input
-                        type="text"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Search pizzas..."
-                        className="w-full rounded-xl border border-stone-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-orange-500"
-                    />
-                </label>
-
-                <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="rounded-xl border border-stone-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                >
-                    <option value="all">All Categories</option>
-                    <option value="classic">Classic</option>
-                    <option value="meat">Meat</option>
-                    <option value="veggie">Veggie</option>
-                </select>
-
-                <select
-                    value={sort}
-                    onChange={(e) => setSort(e.target.value)}
-                    className="rounded-xl border border-stone-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                >
-                    <option value="featured">Featured</option>
-                    <option value="newest">Newest</option>
-                    <option value="price_asc">Price: Low to High</option>
-                    <option value="price_desc">Price: High to Low</option>
-                </select>
-            </div>
-
-            {error && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                    Showing sample menu ({error})
-                </div>
-            )}
-
-            {loading ? (
-                <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    {[1, 2, 3].map((n) => (
-                        <div
-                            key={n}
-                            className="h-72 animate-pulse rounded-2xl border border-stone-200 bg-white"
-                        />
-                    ))}
-                </div>
-            ) : (
-                <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    {items.map((item) => (
-                        <PizzaCard
-                            key={item._id || item.id || item.itemName}
-                            pizza={{
-                                ...item,
-                                name: item.itemName || item.name,
-                                image: item.imageUrl || item.image || "",
-                            }}
-                            onAddToCart={handleAddToCart}
-                        />
-                    ))}
-                </div>
-            )}
-        </section>
+            </section>
+        </div>
     );
 }
