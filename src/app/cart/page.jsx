@@ -3,125 +3,143 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Trash2, Plus, Minus, ShoppingBag, ArrowLeft } from "lucide-react";
+import {
+    Trash2,
+    Plus,
+    Minus,
+    ShoppingBag,
+    CreditCard,
+    Banknote,
+    ArrowLeft,
+} from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { getAuthUser } from "@/lib/auth";
-import { getCartItems, saveCartItems } from "@/lib/cart";
-
-const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
-const TODAY = new Date().toISOString().split("T")[0];
+import {
+    clearCart,
+    getCartItems,
+    removeFromCart,
+    updateCartQuantity,
+} from "@/lib/cart";
 
 export default function CartPage() {
     const router = useRouter();
     const [items, setItems] = useState([]);
     const [user, setUser] = useState(null);
-    const [deliveryDate, setDeliveryDate] = useState(TODAY);
+    const [deliveryDate, setDeliveryDate] = useState("");
     const [deliveryAddress, setDeliveryAddress] = useState("");
     const [notes, setNotes] = useState("");
+    const [paymentMethod, setPaymentMethod] = useState("cash_on_delivery");
     const [submitting, setSubmitting] = useState(false);
-    const [message, setMessage] = useState("");
+    const [error, setError] = useState("");
 
     useEffect(() => {
+        const authUser = getAuthUser();
+        if (authUser?.role === "admin") {
+            router.replace("/dashboard/admin");
+            return;
+        }
+        if (authUser?.role === "vendor") {
+            router.replace("/dashboard/vendor/menu");
+            return;
+        }
+
+        setUser(authUser);
         setItems(getCartItems());
-        setUser(getAuthUser());
-    }, []);
 
-    function syncItems(next) {
-        setItems(next);
-        saveCartItems(next);
-    }
+        const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
+            .toISOString()
+            .split("T")[0];
+        setDeliveryDate(tomorrow);
 
-    function updateQty(id, delta) {
-        const next = items
-            .map((item) => (item.id === id ? { ...item, qty: item.qty + delta } : item))
-            .filter((item) => item.qty > 0);
-        syncItems(next);
-    }
-
-    function removeItem(id) {
-        syncItems(items.filter((item) => item.id !== id));
-    }
+        function syncCart() {
+            setItems(getCartItems());
+        }
+        window.addEventListener("pizzahub-cart-updated", syncCart);
+        return () => window.removeEventListener("pizzahub-cart-updated", syncCart);
+    }, [router]);
 
     const subtotal = items.reduce(
-        (sum, item) => sum + Number(item.price || 0) * Number(item.qty || 1),
+        (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
         0
     );
 
+    function handleQtyChange(id, nextQty) {
+        if (nextQty <= 0) {
+            setItems(removeFromCart(id));
+            return;
+        }
+        setItems(updateCartQuantity(id, nextQty));
+    }
+
+    function handleRemove(id) {
+        setItems(removeFromCart(id));
+    }
+
     async function handleCheckout(e) {
         e.preventDefault();
-        if (items.length === 0) return;
+        setError("");
 
         if (!user) {
-            setMessage("Please sign in as a customer before placing an order.");
+            router.push("/login");
             return;
         }
 
         if (user.role !== "customer") {
-            setMessage(`Current role is "${user.role}". Only customer accounts can place orders.`);
+            setError("Only customer accounts can place orders.");
             return;
         }
 
-        const cleanAddress = deliveryAddress.trim();
-        if (!deliveryDate || !cleanAddress) {
-            setMessage("Delivery date and address are required.");
+        if (items.length === 0) {
+            setError("Your cart is empty.");
+            return;
+        }
+
+        if (!deliveryDate || !deliveryAddress.trim()) {
+            setError("Please enter delivery date and delivery address.");
             return;
         }
 
         setSubmitting(true);
-        setMessage("");
-
-        const remaining = [];
-        const errors = [];
-
-        for (const item of items) {
-            if (!OBJECT_ID_RE.test(String(item.id || ""))) {
-                remaining.push(item);
-                errors.push(`${item.name}: sample item cannot be ordered from server.`);
-                continue;
-            }
-
-            try {
+        try {
+            for (const item of items) {
+                const menuItemId = item._id || item.id;
                 await apiFetch("/api/orders", {
                     method: "POST",
                     body: JSON.stringify({
-                        itemId: item.id,
-                        quantity: Math.min(50, Math.max(1, Number(item.qty || 1))),
+                        menuItemId,
+                        quantity: Number(item.quantity || 1),
                         deliveryDate,
-                        deliveryAddress: cleanAddress,
+                        deliveryAddress: deliveryAddress.trim(),
                         notes: notes.trim(),
+                        paymentMethod,
                     }),
                 });
-            } catch (err) {
-                remaining.push(item);
-                errors.push(`${item.name}: ${err.message}`);
             }
-        }
 
-        syncItems(remaining);
-        setSubmitting(false);
-
-        if (errors.length === 0) {
+            clearCart();
+            setItems([]);
             router.push("/orders");
-        } else {
-            setMessage(errors.join(" | "));
+        } catch (err) {
+            setError(err.message || "Could not place order.");
+        } finally {
+            setSubmitting(false);
         }
     }
 
     return (
         <section className="space-y-6">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight text-stone-900">
-                        Your Cart
+                        Your Cart & Checkout
                     </h1>
                     <p className="text-sm text-stone-600">
-                        Each item submits as an order to `/api/orders` (server calculates total).
+                        Select delivery details and payment method to submit your order.
                     </p>
                 </div>
-
                 <Link
                     href="/"
-                    className="flex items-center gap-1.5 text-sm font-medium text-orange-600 hover:underline"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-orange-600 hover:underline"
                 >
                     <ArrowLeft className="h-4 w-4" />
                     <span>Back to Menu</span>
@@ -129,84 +147,91 @@ export default function CartPage() {
             </div>
 
             {items.length === 0 ? (
-                <div className="rounded-2xl border border-stone-200 bg-white p-10 text-center">
+                <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center">
                     <ShoppingBag className="mx-auto h-10 w-10 text-stone-400" />
                     <p className="mt-3 text-base font-medium text-stone-700">
-                        Your cart is empty.
+                        Your cart is currently empty.
                     </p>
                     <Link
                         href="/"
                         className="mt-4 inline-block rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-700"
                     >
-                        Browse Pizzas
+                        Browse Approved Pizzas
                     </Link>
                 </div>
             ) : (
                 <div className="grid gap-6 lg:grid-cols-3">
                     <div className="space-y-3 lg:col-span-2">
-                        {items.map((item) => (
-                            <div
-                                key={item.id}
-                                className="flex items-center justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-4"
-                            >
-                                <div>
-                                    <h2 className="font-semibold text-stone-900">{item.name}</h2>
-                                    <p className="text-sm text-stone-500">
-                                        ${Number(item.price).toFixed(2)} each
-                                    </p>
-                                </div>
+                        {items.map((item) => {
+                            const id = item._id || item.id;
+                            const qty = Number(item.quantity || 1);
+                            const price = Number(item.price || 0);
 
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => updateQty(item.id, -1)}
-                                        className="rounded-lg border border-stone-200 p-1.5 hover:bg-stone-50"
-                                        aria-label="Decrease quantity"
-                                    >
-                                        <Minus className="h-4 w-4" />
-                                    </button>
-                                    <span className="w-6 text-center text-sm font-semibold">
-                                        {item.qty}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => updateQty(item.id, 1)}
-                                        className="rounded-lg border border-stone-200 p-1.5 hover:bg-stone-50"
-                                        aria-label="Increase quantity"
-                                    >
-                                        <Plus className="h-4 w-4" />
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => removeItem(item.id)}
-                                        className="ml-1 rounded-lg p-1.5 text-red-600 hover:bg-red-50"
-                                        aria-label="Remove item"
-                                    >
-                                        <Trash2 className="h-4 w-4" />
-                                    </button>
+                            return (
+                                <div
+                                    key={id}
+                                    className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-4"
+                                >
+                                    <div>
+                                        <h2 className="font-semibold text-stone-900">
+                                            {item.itemName || "Pizza Item"}
+                                        </h2>
+                                        <p className="text-xs text-stone-500">
+                                            ${price.toFixed(2)} each
+                                            {item.location ? ` • ${item.location}` : ""}
+                                        </p>
+                                    </div>
+
+                                    <div className="flex items-center gap-3">
+                                        <div className="flex items-center rounded-xl border border-stone-200">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleQtyChange(id, qty - 1)}
+                                                className="p-2 text-stone-700 hover:bg-stone-50"
+                                                aria-label="Decrease quantity"
+                                            >
+                                                <Minus className="h-3.5 w-3.5" />
+                                            </button>
+                                            <span className="px-3 text-sm font-semibold">{qty}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleQtyChange(id, qty + 1)}
+                                                className="p-2 text-stone-700 hover:bg-stone-50"
+                                                aria-label="Increase quantity"
+                                            >
+                                                <Plus className="h-3.5 w-3.5" />
+                                            </button>
+                                        </div>
+
+                                        <span className="w-20 text-right font-bold text-stone-900">
+                                            ${(price * qty).toFixed(2)}
+                                        </span>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => handleRemove(id)}
+                                            className="rounded-lg p-2 text-red-600 hover:bg-red-50"
+                                            aria-label="Remove item"
+                                        >
+                                            <Trash2 className="h-4 w-4" />
+                                        </button>
+                                    </div>
                                 </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
 
                     <form
                         onSubmit={handleCheckout}
-                        className="h-fit space-y-4 rounded-2xl border border-stone-200 bg-white p-5"
+                        className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5"
                     >
-                        <h2 className="text-lg font-semibold text-stone-900">Checkout</h2>
-
-                        {!user && (
-                            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                                Sign in required.{" "}
-                                <Link href="/login" className="font-semibold underline">
-                                    Go to Login
-                                </Link>
-                            </p>
-                        )}
+                        <h2 className="text-lg font-semibold text-stone-900">
+                            Delivery & Payment
+                        </h2>
 
                         <div>
                             <label className="block text-sm font-medium text-stone-700">
-                                Delivery Date
+                                Delivery Date *
                             </label>
                             <input
                                 type="date"
@@ -219,46 +244,79 @@ export default function CartPage() {
 
                         <div>
                             <label className="block text-sm font-medium text-stone-700">
-                                Delivery Address
+                                Delivery Address *
                             </label>
                             <textarea
+                                rows={2}
                                 required
-                                rows={3}
                                 value={deliveryAddress}
                                 onChange={(e) => setDeliveryAddress(e.target.value)}
-                                placeholder="House, road, area..."
+                                placeholder="House, road, area, city..."
                                 className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
                             />
                         </div>
 
                         <div>
                             <label className="block text-sm font-medium text-stone-700">
-                                Notes (optional)
+                                Payment Method *
+                            </label>
+                            <div className="mt-2 grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setPaymentMethod("cash_on_delivery")}
+                                    className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${paymentMethod === "cash_on_delivery"
+                                            ? "border-orange-600 bg-orange-50 text-orange-700"
+                                            : "border-stone-200 text-stone-700 hover:bg-stone-50"
+                                        }`}
+                                >
+                                    <Banknote className="h-4 w-4" />
+                                    <span>Cash on Delivery</span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setPaymentMethod("card_stripe")}
+                                    className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${paymentMethod === "card_stripe"
+                                            ? "border-orange-600 bg-orange-50 text-orange-700"
+                                            : "border-stone-200 text-stone-700 hover:bg-stone-50"
+                                        }`}
+                                >
+                                    <CreditCard className="h-4 w-4" />
+                                    <span>Card / Stripe</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="block text-sm font-medium text-stone-700">
+                                Order Notes
                             </label>
                             <input
                                 type="text"
                                 value={notes}
                                 onChange={(e) => setNotes(e.target.value)}
-                                placeholder="Extra chili flakes, call on arrival"
+                                placeholder="Extra chili flakes, call on arrival..."
                                 className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
                             />
                         </div>
 
-                        <div className="flex justify-between border-t border-stone-100 pt-3 text-base font-bold text-stone-900">
-                            <span>Estimated Subtotal</span>
-                            <span>${subtotal.toFixed(2)}</span>
+                        <div className="border-t border-stone-100 pt-3 text-sm">
+                            <div className="flex items-center justify-between font-bold text-stone-900">
+                                <span>Total</span>
+                                <span>${subtotal.toFixed(2)}</span>
+                            </div>
                         </div>
 
-                        {message && (
+                        {error && (
                             <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
-                                {message}
+                                {error}
                             </p>
                         )}
 
                         <button
                             type="submit"
                             disabled={submitting}
-                            className="w-full rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-60"
+                            className="w-full rounded-xl bg-orange-600 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-60"
                         >
                             {submitting ? "Placing Order..." : "Place Order"}
                         </button>

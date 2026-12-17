@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -15,7 +15,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { getAuthUser } from "@/lib/auth";
 
-export default function MenuItemDetailsPage() {
+function MenuItemDetailsContent() {
     const params = useParams();
     const router = useRouter();
     const itemId = params?.id;
@@ -306,5 +306,19 @@ export default function MenuItemDetailsPage() {
                 </div>
             )}
         </section>
+    );
+}
+
+export default function MenuItemDetailsPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+                    <div className="h-96 animate-pulse rounded-2xl border border-orange-100 bg-white" />
+                </div>
+            }
+        >
+            <MenuItemDetailsContent />
+        </Suspense>
     );
 }

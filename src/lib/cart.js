@@ -1,9 +1,17 @@
-const CART_STORAGE_KEY = "pizzahub_cart";
+const CART_KEY = "pizzahub_cart";
+
+function emitCartUpdate() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("pizzahub-cart-updated"));
+  }
+}
 
 export function getCartItems() {
   if (typeof window === "undefined") return [];
   try {
-    return JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || "[]");
+    const raw = window.localStorage.getItem(CART_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -11,34 +19,38 @@ export function getCartItems() {
 
 export function saveCartItems(items) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
-  window.dispatchEvent(new Event("pizzahub-cart-updated"));
+  const safe = Array.isArray(items) ? items : [];
+  window.localStorage.setItem(CART_KEY, JSON.stringify(safe));
+  emitCartUpdate();
 }
 
-export function addPizzaToCart(pizza) {
-  const id = pizza._id || pizza.id || pizza.name;
-  const current = getCartItems();
-  const existing = current.find((item) => item.id === id);
-
-  const updated = existing
-    ? current.map((item) =>
-        item.id === id ? { ...item, qty: item.qty + 1 } : item
-      )
-    : [
-        ...current,
-        {
-          id,
-          name: pizza.name,
-          price: Number(pizza.price ?? 0),
-          image: pizza.image || "",
-          qty: 1,
-        },
-      ];
-
-  saveCartItems(updated);
-  return updated;
+export function clearCart() {
+  saveCartItems([]);
 }
 
 export function getCartCount(items = getCartItems()) {
-  return items.reduce((sum, item) => sum + Number(item.qty || 1), 0);
+  if (!Array.isArray(items)) return 0;
+  return items.reduce((sum, item) => sum + Number(item?.quantity || 1), 0);
+}
+
+export function removeFromCart(id) {
+  const next = getCartItems().filter(
+    (item) => String(item._id || item.id) !== String(id)
+  );
+  saveCartItems(next);
+  return next;
+}
+
+export function updateCartQuantity(id, quantity) {
+  const nextQty = Number(quantity || 0);
+  if (nextQty <= 0) {
+    return removeFromCart(id);
+  }
+  const next = getCartItems().map((item) =>
+    String(item._id || item.id) === String(id)
+      ? { ...item, quantity: nextQty }
+      : item
+  );
+  saveCartItems(next);
+  return next;
 }

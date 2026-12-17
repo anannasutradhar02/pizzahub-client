@@ -1,134 +1,136 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
     Pizza,
-    ShoppingCart,
-    ClipboardList,
-    UtensilsCrossed,
-    CreditCard,
-    PackageCheck,
-    ShieldCheck,
+    LayoutDashboard,
     LogIn,
     LogOut,
+    UserPlus,
+    UtensilsCrossed,
 } from "lucide-react";
-import { getCartCount, getCartItems } from "@/lib/cart";
 import { clearAuthSession, getAuthUser } from "@/lib/auth";
 
-export default function Navbar() {
+function getDashboardHref(role) {
+    const r = String(role || "customer").toLowerCase();
+    if (r === "admin") return "/dashboard/admin";
+    if (r === "vendor") return "/dashboard/vendor";
+    return "/dashboard/customer";
+}
+
+function NavbarContent() {
     const pathname = usePathname();
     const router = useRouter();
-    const [cartCount, setCartCount] = useState(0);
+
     const [user, setUser] = useState(null);
 
     useEffect(() => {
-        function syncState() {
-            setCartCount(getCartCount(getCartItems()));
+        setUser(getAuthUser());
+
+        function handleAuthUpdate() {
             setUser(getAuthUser());
         }
 
-        syncState();
-        window.addEventListener("pizzahub-cart-updated", syncState);
-        window.addEventListener("pizzahub-auth-updated", syncState);
-        window.addEventListener("storage", syncState);
+        window.addEventListener("pizzahub-auth-updated", handleAuthUpdate);
+        window.addEventListener("storage", handleAuthUpdate);
 
         return () => {
-            window.removeEventListener("pizzahub-cart-updated", syncState);
-            window.removeEventListener("pizzahub-auth-updated", syncState);
-            window.removeEventListener("storage", syncState);
+            window.removeEventListener("pizzahub-auth-updated", handleAuthUpdate);
+            window.removeEventListener("storage", handleAuthUpdate);
         };
-    }, []);
+    }, [pathname]);
 
     function handleLogout() {
         clearAuthSession();
+        setUser(null);
         router.push("/login");
+        router.refresh();
     }
 
-    const navItems = [
-        { href: "/", label: "Menu", icon: UtensilsCrossed },
-        ...(user?.role === "vendor"
-            ? [
-                { href: "/dashboard/vendor/menu", label: "My Menu", icon: Pizza },
-                { href: "/dashboard/vendor/orders", label: "Vendor Orders", icon: PackageCheck },
-                { href: "/dashboard/vendor/billing", label: "Billing", icon: CreditCard },
-            ]
-            : user?.role === "admin"
-                ? [
-                    { href: "/dashboard/admin", label: "Admin", icon: ShieldCheck },
-                    { href: "/dashboard/vendor/orders", label: "All Orders", icon: PackageCheck },
-                    { href: "/dashboard/vendor/billing", label: "Transactions", icon: CreditCard },
-                ]
-                : [
-                    { href: "/cart", label: "Cart", icon: ShoppingCart, showCount: true },
-                    { href: "/orders", label: "Orders", icon: ClipboardList },
-                ]),
-    ];
+    const dashboardHref = getDashboardHref(user?.role);
 
     return (
-        <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+        <header className="sticky top-0 z-40 border-b border-orange-100 bg-white/95 backdrop-blur">
+            <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
                 <Link
                     href="/"
-                    className="flex items-center gap-2 text-xl font-bold tracking-tight text-orange-600"
+                    className="flex items-center gap-2 text-lg font-extrabold tracking-tight text-stone-900"
                 >
-                    <Pizza className="h-6 w-6" />
-                    <span>PizzaHub</span>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-600 text-white shadow-sm">
+                        <Pizza className="h-5 w-5" />
+                    </span>
+                    <span>
+                        Pizza<span className="text-orange-600">Hub</span>
+                    </span>
                 </Link>
 
-                <nav className="flex flex-wrap items-center gap-1 sm:gap-2">
-                    {navItems.map(({ href, label, icon: Icon, showCount }) => {
-                        const active = pathname === href;
-                        return (
-                            <Link
-                                key={href}
-                                href={href}
-                                className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition ${active
-                                        ? "bg-orange-600 text-white"
-                                        : "text-stone-700 hover:bg-orange-50 hover:text-orange-700"
-                                    }`}
-                            >
-                                <Icon className="h-4 w-4" />
-                                <span>{label}</span>
-                                {showCount && cartCount > 0 && (
-                                    <span
-                                        className={`ml-0.5 rounded-full px-1.5 py-0.5 text-xs font-bold ${active
-                                                ? "bg-white text-orange-600"
-                                                : "bg-orange-100 text-orange-700"
-                                            }`}
-                                    >
-                                        {cartCount}
-                                    </span>
-                                )}
-                            </Link>
-                        );
-                    })}
+                <nav className="flex items-center gap-2 sm:gap-3">
+                    <Link
+                        href="/menu"
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold transition ${pathname?.startsWith("/menu")
+                                ? "bg-orange-50 text-orange-700"
+                                : "text-stone-700 hover:bg-stone-100"
+                            }`}
+                    >
+                        <UtensilsCrossed className="h-4 w-4 text-orange-600" />
+                        <span>Menu</span>
+                    </Link>
 
                     {user ? (
-                        <button
-                            type="button"
-                            onClick={handleLogout}
-                            className="flex items-center gap-1.5 rounded-lg border border-stone-200 px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50"
-                            title={`${user.email} (${user.role})`}
-                        >
-                            <LogOut className="h-4 w-4" />
-                            <span>Logout</span>
-                        </button>
+                        <>
+                            <Link
+                                href={dashboardHref}
+                                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold transition ${pathname?.startsWith("/dashboard")
+                                        ? "bg-orange-600 text-white"
+                                        : "border border-orange-200 bg-orange-50/70 text-orange-700 hover:bg-orange-100"
+                                    }`}
+                            >
+                                <LayoutDashboard className="h-4 w-4" />
+                                <span>Dashboard</span>
+                            </Link>
+
+                            <button
+                                type="button"
+                                onClick={handleLogout}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-100"
+                            >
+                                <LogOut className="h-4 w-4" />
+                                <span className="hidden sm:inline">Logout</span>
+                            </button>
+                        </>
                     ) : (
-                        <Link
-                            href="/login"
-                            className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition ${pathname === "/login"
-                                    ? "bg-orange-600 text-white"
-                                    : "border border-stone-200 text-stone-700 hover:bg-stone-50"
-                                }`}
-                        >
-                            <LogIn className="h-4 w-4" />
-                            <span>Login</span>
-                        </Link>
+                        <>
+                            <Link
+                                href="/login"
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3 py-2 text-sm font-semibold text-stone-800 transition hover:bg-stone-100"
+                            >
+                                <LogIn className="h-4 w-4 text-orange-600" />
+                                <span>Login</span>
+                            </Link>
+
+                            <Link
+                                href="/register"
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-orange-700"
+                            >
+                                <UserPlus className="h-4 w-4" />
+                                <span>Register</span>
+                            </Link>
+                        </>
                     )}
                 </nav>
             </div>
         </header>
+    );
+}
+
+export default function Navbar() {
+    return (
+        <Suspense
+            fallback={<header className="h-16 border-b border-orange-100 bg-white" />}
+        >
+            <NavbarContent />
+        </Suspense>
     );
 }

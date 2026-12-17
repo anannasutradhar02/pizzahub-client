@@ -2,30 +2,54 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ClipboardList, RefreshCw, ArrowLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { RefreshCw, ArrowLeft, PackageCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { getAuthUser } from "@/lib/auth";
 
 const STATUS_BADGE = {
     pending: "bg-amber-100 text-amber-800",
     confirmed: "bg-sky-100 text-sky-800",
-    preparing: "bg-blue-100 text-blue-800",
+    preparing: "bg-indigo-100 text-indigo-800",
     out_for_delivery: "bg-purple-100 text-purple-800",
     delivered: "bg-emerald-100 text-emerald-800",
     cancelled: "bg-red-100 text-red-800",
 };
 
-export default function OrdersPage() {
+const NEXT_STATUSES = [
+    "confirmed",
+    "preparing",
+    "out_for_delivery",
+    "delivered",
+    "cancelled",
+];
+
+function formatPaymentMethod(method) {
+    if (method === "card_stripe") return "Card / Stripe";
+    if (method === "cash_on_delivery") return "Cash on Delivery";
+    return method || "Cash on Delivery";
+}
+
+export default function VendorOrdersPage() {
+    const router = useRouter();
+    const [user, setUser] = useState(null);
+    const [authorized, setAuthorized] = useState(false);
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState("");
     const [busyId, setBusyId] = useState("");
+    const [error, setError] = useState("");
 
     async function loadOrders() {
         setLoading(true);
         setError("");
         try {
-            const data = await apiFetch("/api/orders/mine");
-            setOrders(Array.isArray(data?.orders) ? data.orders : []);
+            const data = await apiFetch("/api/orders/vendor");
+            const list = Array.isArray(data?.orders)
+                ? data.orders
+                : Array.isArray(data)
+                    ? data
+                    : [];
+            setOrders(list);
         } catch (err) {
             setError(err.message || "Could not load orders.");
             setOrders([]);
@@ -35,35 +59,62 @@ export default function OrdersPage() {
     }
 
     useEffect(() => {
-        loadOrders();
-    }, []);
+        const authUser = getAuthUser();
+        if (!authUser) {
+            router.replace("/login");
+            return;
+        }
+        if (authUser.role !== "vendor" && authUser.role !== "admin") {
+            router.replace("/");
+            return;
+        }
 
-    async function handleCancel(orderId) {
+        setUser(authUser);
+        setAuthorized(true);
+        loadOrders();
+    }, [router]);
+
+    async function handleStatusChange(orderId, status) {
         setBusyId(orderId);
+        setError("");
         try {
             const data = await apiFetch(`/api/orders/${orderId}/status`, {
                 method: "PATCH",
-                body: JSON.stringify({ status: "cancelled" }),
+                body: JSON.stringify({ status }),
             });
+
             setOrders((prev) =>
-                prev.map((o) => ((o._id || o.id) === orderId ? data.order : o))
+                prev.map((o) =>
+                    (o._id || o.id) === orderId
+                        ? data?.order || { ...o, status }
+                        : o
+                )
             );
         } catch (err) {
-            setError(err.message || "Could not cancel order.");
+            setError(err.message || "Could not update order status.");
         } finally {
             setBusyId("");
         }
+    }
+
+    if (!authorized) {
+        return (
+            <div className="h-32 animate-pulse rounded-2xl border border-stone-200 bg-white" />
+        );
     }
 
     return (
         <section className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-stone-900">
-                        Your Orders
+                    <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight text-stone-900">
+                        <PackageCheck className="h-7 w-7 text-orange-600" />
+                        <span>
+                            {user?.role === "admin" ? "All Platform Orders" : "Vendor Orders"}
+                        </span>
                     </h1>
                     <p className="text-sm text-stone-600">
-                        Fetched from `/api/orders/mine` for your customer account.
+                        Update order fulfillment stages and monitor customer payment methods.
                     </p>
                 </div>
 
@@ -77,96 +128,91 @@ export default function OrdersPage() {
                         <span>Refresh</span>
                     </button>
                     <Link
-                        href="/"
+                        href={user?.role === "admin" ? "/dashboard/admin" : "/dashboard/vendor/menu"}
                         className="flex items-center gap-1.5 text-sm font-medium text-orange-600 hover:underline"
                     >
                         <ArrowLeft className="h-4 w-4" />
-                        <span>Menu</span>
+                        <span>Dashboard</span>
                     </Link>
                 </div>
             </div>
 
             {error && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                    {error}{" "}
-                    <Link href="/login" className="font-semibold underline">
-                        Login
-                    </Link>
+                <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                    {error}
                 </div>
             )}
 
             {loading ? (
                 <div className="space-y-3">
-                    {[1, 2].map((n) => (
+                    {[1, 2, 3].map((n) => (
                         <div
                             key={n}
-                            className="h-28 animate-pulse rounded-2xl border border-stone-200 bg-white"
+                            className="h-24 animate-pulse rounded-2xl border border-stone-200 bg-white"
                         />
                     ))}
                 </div>
             ) : orders.length === 0 ? (
-                <div className="rounded-2xl border border-stone-200 bg-white p-10 text-center">
-                    <ClipboardList className="mx-auto h-10 w-10 text-stone-400" />
-                    <p className="mt-3 text-base font-medium text-stone-700">
-                        No orders found yet.
-                    </p>
-                    <Link
-                        href="/"
-                        className="mt-4 inline-block rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-700"
-                    >
-                        Order a Pizza
-                    </Link>
+                <div className="rounded-2xl border border-stone-200 bg-white p-10 text-center text-sm text-stone-500">
+                    No orders found yet.
                 </div>
             ) : (
                 <div className="space-y-4">
                     {orders.map((order) => {
                         const id = order._id || order.id;
                         const status = String(order.status || "pending").toLowerCase();
-                        const badgeStyle = STATUS_BADGE[status] || "bg-stone-100 text-stone-800";
+                        const badge = STATUS_BADGE[status] || "bg-stone-100 text-stone-800";
 
                         return (
                             <article
                                 key={id}
-                                className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"
+                                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"
                             >
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
-                                    <div>
-                                        <p className="text-xs font-medium text-stone-500">Order #{id}</p>
+                                <div className="space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <h2 className="font-semibold text-stone-900">
-                                            {order.itemName || "Pizza Item"} × {order.quantity || 1}
+                                            {order.itemName || "Pizza Order"}
                                         </h2>
-                                    </div>
-
-                                    <div className="flex items-center gap-3">
                                         <span
-                                            className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${badgeStyle}`}
+                                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${badge}`}
                                         >
                                             {status.replaceAll("_", " ")}
                                         </span>
-                                        <span className="text-base font-bold text-stone-900">
-                                            ${Number(order.totalAmount ?? 0).toFixed(2)}
+                                        <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+                                            {formatPaymentMethod(order.paymentMethod)}
                                         </span>
                                     </div>
+                                    <p className="text-xs text-stone-500">
+                                        Customer: {order.customerEmail || order.customerId || "-"} • Qty:{" "}
+                                        {order.quantity || 1} • Total: $
+                                        {Number(order.totalAmount ?? order.price ?? 0).toFixed(2)}
+                                    </p>
+                                    {order.deliveryAddress && (
+                                        <p className="text-xs text-stone-600">
+                                            {order.deliveryAddress}
+                                            {order.deliveryDate ? ` (${order.deliveryDate})` : ""}
+                                        </p>
+                                    )}
                                 </div>
 
-                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
-                                    <div>
-                                        {order.deliveryDate && <span>Date: {order.deliveryDate}</span>}
-                                        {order.deliveryAddress && (
-                                            <span className="ml-3">Address: {order.deliveryAddress}</span>
-                                        )}
-                                    </div>
-
-                                    {status === "pending" && (
-                                        <button
-                                            type="button"
-                                            disabled={busyId === id}
-                                            onClick={() => handleCancel(id)}
-                                            className="rounded-lg border border-red-200 px-3 py-1 font-medium text-red-600 hover:bg-red-50 disabled:opacity-60"
-                                        >
-                                            {busyId === id ? "Cancelling..." : "Cancel Order"}
-                                        </button>
-                                    )}
+                                <div className="flex items-center gap-2">
+                                    <label className="sr-only" htmlFor={`status-${id}`}>
+                                        Order status
+                                    </label>
+                                    <select
+                                        id={`status-${id}`}
+                                        disabled={busyId === id}
+                                        value={status}
+                                        onChange={(e) => handleStatusChange(id, e.target.value)}
+                                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-800 outline-none focus:border-orange-500"
+                                    >
+                                        <option value="pending">pending</option>
+                                        {NEXT_STATUSES.map((nextStatus) => (
+                                            <option key={nextStatus} value={nextStatus}>
+                                                {nextStatus}
+                                            </option>
+                                        ))}
+                                    </select>
                                 </div>
                             </article>
                         );
