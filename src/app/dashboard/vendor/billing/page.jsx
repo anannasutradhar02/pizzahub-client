@@ -1,257 +1,190 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
+    CreditCard,
     Crown,
-    Check,
-    Sparkles,
-    UtensilsCrossed,
     CheckCircle2,
-    AlertCircle,
+    XCircle,
+    Sparkles,
 } from "lucide-react";
+import DashboardShell from "@/components/DashboardShell";
+import StripeCheckoutButton from "@/components/StripeCheckoutButton";
 import { apiFetch } from "@/lib/api";
-import { getAuthToken, getAuthUser, setAuthSession } from "@/lib/auth";
+import { getAuthUser, setAuthSession, getAuthToken } from "@/lib/auth";
 
-const FREE_LIMIT = 5;
-
-export default function VendorBillingPage() {
+function VendorBillingContent() {
+    const searchParams = useSearchParams();
     const [user, setUser] = useState(null);
-    const [menuCount, setMenuCount] = useState(0);
-    const [loading, setLoading] = useState(true);
-    const [upgrading, setUpgrading] = useState(false);
-    const [message, setMessage] = useState("");
-    const [error, setError] = useState("");
+
+    const paymentStatus = searchParams.get("payment");
 
     useEffect(() => {
-        const authUser = getAuthUser();
-        setUser(authUser);
-
-        let active = true;
-        async function loadUsage() {
-            setLoading(true);
-            try {
-                const res = await apiFetch("/api/menu/my");
-                const list = Array.isArray(res?.items)
-                    ? res.items
-                    : Array.isArray(res?.menuItems)
-                        ? res.menuItems
-                        : Array.isArray(res)
-                            ? res
-                            : [];
-                if (active) setMenuCount(list.length);
-            } catch {
-                if (active) setMenuCount(0);
-            } finally {
-                if (active) setLoading(false);
-            }
+        function syncUser() {
+            setUser(getAuthUser());
         }
 
-        loadUsage();
+        syncUser();
+        window.addEventListener("pizzahub-auth-updated", syncUser);
+        window.addEventListener("storage", syncUser);
+
         return () => {
-            active = false;
+            window.removeEventListener("pizzahub-auth-updated", syncUser);
+            window.removeEventListener("storage", syncUser);
         };
     }, []);
 
-    const isPremium = useMemo(() => {
-        const plan = String(
-            user?.subscriptionPlan ||
-            user?.subscriptionTier ||
-            user?.plan ||
-            "free"
-        ).toLowerCase();
-        return (
-            plan === "premium" ||
-            plan === "pro" ||
-            Boolean(user?.isPremium) ||
-            Boolean(user?.hasPremium)
-        );
-    }, [user]);
+    useEffect(() => {
+        if (paymentStatus !== "success") return;
+        let active = true;
 
-    async function handleUpgrade() {
-        setError("");
-        setMessage("");
-        setUpgrading(true);
-
-        try {
-            let data = null;
+        async function refreshProfileAfterPayment() {
             try {
-                data = await apiFetch("/api/subscriptions/upgrade", {
-                    method: "POST",
-                    body: JSON.stringify({ plan: "premium" }),
-                });
+                const data = await apiFetch("/api/auth/me").catch(() =>
+                    apiFetch("/api/users/me").catch(() => null)
+                );
+                const latestUser = data?.user || data;
+                if (active && latestUser && typeof latestUser === "object") {
+                    const existing = getAuthUser() || {};
+                    const merged = { ...existing, ...latestUser };
+                    const token = getAuthToken();
+                    if (typeof setAuthSession === "function") {
+                        setAuthSession({ user: merged, token });
+                    }
+                    setUser(merged);
+                }
             } catch {
-                data = await apiFetch("/api/vendors/subscription", {
-                    method: "PATCH",
-                    body: JSON.stringify({ subscriptionPlan: "premium" }),
-                });
+                // Ignore refresh fallback errors
             }
-
-            const updatedUser = {
-                ...(user || {}),
-                ...(data?.user || {}),
-                subscriptionPlan: "premium",
-                subscriptionTier: "premium",
-                isPremium: true,
-            };
-
-            const token = getAuthToken();
-            if (token) {
-                setAuthSession(token, updatedUser);
-            } else if (typeof window !== "undefined") {
-                window.localStorage.setItem("pizzahub_user", JSON.stringify(updatedUser));
-                window.dispatchEvent(new Event("pizzahub-auth-updated"));
-            }
-
-            setUser(updatedUser);
-            setMessage("Congratulations! Your vendor account is now on Premium.");
-        } catch (err) {
-            setError(
-                err.message ||
-                "Could not complete subscription upgrade. Please check your backend endpoint."
-            );
-        } finally {
-            setUpgrading(false);
         }
-    }
+
+        refreshProfileAfterPayment();
+        return () => {
+            active = false;
+        };
+    }, [paymentStatus]);
+
+    const currentPlan = String(
+        user?.subscriptionTier || user?.subscriptionPlan || user?.plan || "free"
+    ).toLowerCase();
+    const isPremium = currentPlan === "premium";
 
     return (
-        <section className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-orange-100 bg-white p-6 shadow-sm">
+        <DashboardShell requiredRole="vendor">
+            <section className="space-y-6">
                 <div>
-                    <span className="text-xs font-semibold uppercase tracking-wider text-orange-600">
-                        Vendor Subscription & Billing
-                    </span>
-                    <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
-                        <Crown className="h-6 w-6 text-amber-500" />
-                        <span>
-                            Current Plan: {isPremium ? "Premium" : "Free"}
-                        </span>
+                    <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
+                        <CreditCard className="h-6 w-6 text-orange-600" />
+                        <span>Subscription &amp; Billing</span>
                     </h1>
                     <p className="mt-1 text-sm text-stone-600">
-                        {isPremium
-                            ? "You have unlimited menu listings and priority vendor visibility."
-                            : `Free vendors can list up to ${FREE_LIMIT} menu items. Upgrade to Premium for unlimited items.`}
+                        Manage your PizzaHub vendor plan and complete payments securely with
+                        Stripe.
                     </p>
                 </div>
 
-                <div className="rounded-2xl border border-orange-100 bg-orange-50/60 px-4 py-3 text-right">
-                    <p className="flex items-center justify-end gap-1.5 text-xs font-semibold text-stone-600">
-                        <UtensilsCrossed className="h-3.5 w-3.5 text-orange-600" />
-                        <span>Menu Item Usage</span>
-                    </p>
-                    <p className="mt-1 text-xl font-extrabold text-stone-900">
-                        {loading
-                            ? "..."
-                            : isPremium
-                                ? `${menuCount} / Unlimited`
-                                : `${menuCount} / ${FREE_LIMIT}`}
-                    </p>
-                </div>
-            </div>
+                {paymentStatus === "success" && (
+                    <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm font-medium text-emerald-800">
+                        <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                        <span>
+                            Payment completed successfully! Your subscription status will be
+                            updated shortly.
+                        </span>
+                    </div>
+                )}
 
-            {error && (
-                <div className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
-                    <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span>{error}</span>
-                </div>
-            )}
+                {paymentStatus === "cancel" && (
+                    <div className="flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm font-medium text-amber-900">
+                        <XCircle className="h-5 w-5 shrink-0 text-amber-600" />
+                        <span>
+                            Payment was cancelled. You can try again whenever you are ready.
+                        </span>
+                    </div>
+                )}
 
-            {message && (
-                <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    <span>{message}</span>
-                </div>
-            )}
-
-            <div className="grid gap-6 md:grid-cols-2">
-                <div className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-                    <div className="space-y-4">
+                <div className="grid gap-6 md:grid-cols-2">
+                    <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
                         <div className="flex items-center justify-between">
-                            <h2 className="text-xl font-bold text-stone-900">Free Plan</h2>
-                            <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">
-                                $0 / month
-                            </span>
+                            <h2 className="text-lg font-bold text-stone-900">Free Plan</h2>
+                            {!isPremium && (
+                                <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">
+                                    Current Plan
+                                </span>
+                            )}
                         </div>
-
-                        <ul className="space-y-2.5 text-sm text-stone-600">
-                            <li className="flex items-center gap-2">
-                                <Check className="h-4 w-4 text-emerald-600" />
-                                <span>Up to {FREE_LIMIT} menu items</span>
-                            </li>
-                            <li className="flex items-center gap-2">
-                                <Check className="h-4 w-4 text-emerald-600" />
-                                <span>Accept or cancel customer orders</span>
-                            </li>
-                            <li className="flex items-center gap-2">
-                                <Check className="h-4 w-4 text-emerald-600" />
-                                <span>Admin menu approval workflow</span>
-                            </li>
+                        <p className="mt-2 text-3xl font-extrabold text-stone-900">$0</p>
+                        <p className="mt-1 text-xs text-stone-500">
+                            Basic menu listing for getting started
+                        </p>
+                        <ul className="mt-4 space-y-2 text-sm text-stone-700">
+                            <li>• Up to 5 pizza menu items</li>
+                            <li>• Standard kitchen listing</li>
                         </ul>
                     </div>
 
-                    <div className="mt-6">
-                        <button
-                            type="button"
-                            disabled
-                            className="w-full rounded-xl border border-stone-200 bg-stone-50 py-2.5 text-sm font-semibold text-stone-500"
-                        >
-                            {isPremium ? "Included in Account" : "Current Active Plan"}
-                        </button>
-                    </div>
-                </div>
-
-                <div className="flex flex-col justify-between rounded-2xl border-2 border-orange-500 bg-white p-6 shadow-sm">
-                    <div className="space-y-4">
+                    <div className="rounded-2xl border-2 border-orange-200 bg-white p-6 shadow-sm">
                         <div className="flex items-center justify-between">
-                            <h2 className="flex items-center gap-2 text-xl font-bold text-stone-900">
-                                <Sparkles className="h-5 w-5 text-orange-600" />
+                            <h2 className="flex items-center gap-1.5 text-lg font-bold text-stone-900">
+                                <Crown className="h-5 w-5 text-amber-500" />
                                 <span>Premium Plan</span>
                             </h2>
-                            <span className="rounded-full bg-orange-100 px-3 py-1 text-xs font-bold text-orange-700">
-                                $19 / month
-                            </span>
-                        </div>
-
-                        <ul className="space-y-2.5 text-sm text-stone-700">
-                            <li className="flex items-center gap-2">
-                                <Check className="h-4 w-4 text-orange-600" />
-                                <span>
-                                    <strong>Unlimited</strong> menu items
+                            {isPremium ? (
+                                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                                    Active
                                 </span>
+                            ) : (
+                                <span className="rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-700">
+                                    Recommended
+                                </span>
+                            )}
+                        </div>
+                        <p className="mt-2 text-3xl font-extrabold text-stone-900">
+                            $19{" "}
+                            <span className="text-sm font-medium text-stone-500">
+                                / month
+                            </span>
+                        </p>
+                        <p className="mt-1 text-xs text-stone-500">
+                            Unlimited items and priority visibility
+                        </p>
+                        <ul className="mt-4 mb-6 space-y-2 text-sm text-stone-700">
+                            <li className="flex items-center gap-2">
+                                <Sparkles className="h-4 w-4 text-orange-500" />
+                                <span>Unlimited pizza menu items</span>
                             </li>
                             <li className="flex items-center gap-2">
-                                <Check className="h-4 w-4 text-orange-600" />
-                                <span>Full order management & status tracking</span>
-                            </li>
-                            <li className="flex items-center gap-2">
-                                <Check className="h-4 w-4 text-orange-600" />
-                                <span>Best for growing pizza kitchens</span>
+                                <Sparkles className="h-4 w-4 text-orange-500" />
+                                <span>Priority placement on public menu</span>
                             </li>
                         </ul>
-                    </div>
 
-                    <div className="mt-6">
-                        {isPremium ? (
-                            <button
-                                type="button"
-                                disabled
-                                className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white"
-                            >
-                                Premium Plan Active
-                            </button>
-                        ) : (
-                            <button
-                                type="button"
-                                disabled={upgrading}
-                                onClick={handleUpgrade}
-                                className="w-full rounded-xl bg-orange-600 py-2.5 text-sm font-semibold text-white transition hover:bg-orange-700 disabled:opacity-60"
-                            >
-                                {upgrading ? "Upgrading..." : "Upgrade to Premium"}
-                            </button>
-                        )}
+                        <StripeCheckoutButton
+                            plan="premium"
+                            amount={19}
+                            label={
+                                isPremium
+                                    ? "Manage / Renew Premium ($19)"
+                                    : "Upgrade to Premium ($19)"
+                            }
+                        />
                     </div>
                 </div>
-            </div>
-        </section>
+            </section>
+        </DashboardShell>
+    );
+}
+
+export default function VendorBillingPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+                    <div className="h-64 animate-pulse rounded-2xl border border-orange-100 bg-white" />
+                </div>
+            }
+        >
+            <VendorBillingContent />
+        </Suspense>
     );
 }

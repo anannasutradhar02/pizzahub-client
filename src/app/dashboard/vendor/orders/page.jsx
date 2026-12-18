@@ -1,23 +1,31 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
     ClipboardList,
     Calendar,
     MapPin,
-    User,
-    CheckCircle2,
-    XCircle,
     AlertCircle,
+    CheckCircle2,
 } from "lucide-react";
+import DashboardShell from "@/components/DashboardShell";
 import { apiFetch } from "@/lib/api";
 
-const STATUS_TABS = ["all", "pending", "accepted", "cancelled"];
+const ORDER_STATUSES = [
+    "pending",
+    "confirmed",
+    "preparing",
+    "delivered",
+    "cancelled",
+];
 
-function getStatusBadge(status) {
+function getStatusStyle(status) {
     const s = String(status || "pending").toLowerCase();
-    if (s === "accepted" || s === "completed" || s === "delivered") {
+    if (s === "delivered" || s === "confirmed" || s === "accepted" || s === "completed") {
         return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200";
+    }
+    if (s === "preparing") {
+        return "bg-orange-50 text-orange-700 ring-1 ring-orange-200";
     }
     if (s === "cancelled" || s === "rejected") {
         return "bg-red-50 text-red-700 ring-1 ring-red-200";
@@ -25,235 +33,237 @@ function getStatusBadge(status) {
     return "bg-amber-50 text-amber-800 ring-1 ring-amber-200";
 }
 
+function formatDate(val) {
+    if (!val) return "Not specified";
+    const d = new Date(val);
+    if (Number.isNaN(d.getTime())) return String(val);
+    return d.toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+    });
+}
+
+function getOrderTotal(order) {
+    if (typeof order?.totalPrice === "number") return order.totalPrice;
+    if (typeof order?.totalAmount === "number") return order.totalAmount;
+    if (typeof order?.amount === "number") return order.amount;
+    if (typeof order?.price === "number") {
+        const qty = Number(order?.quantity || 1);
+        return order.price * (qty > 0 ? qty : 1);
+    }
+    return 0;
+}
+
 export default function VendorOrdersPage() {
     const [orders, setOrders] = useState([]);
-    const [filterStatus, setFilterStatus] = useState("all");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [message, setMessage] = useState("");
-    const [updatingId, setUpdatingId] = useState("");
-
-    async function loadVendorOrders() {
-        setLoading(true);
-        setError("");
-        try {
-            const data = await apiFetch("/api/orders/vendor");
-            const list = Array.isArray(data?.orders)
-                ? data.orders
-                : Array.isArray(data?.items)
-                    ? data.items
-                    : Array.isArray(data)
-                        ? data
-                        : [];
-            setOrders(list);
-        } catch (err) {
-            setError(err.message || "Could not load customer orders.");
-            setOrders([]);
-        } finally {
-            setLoading(false);
-        }
-    }
+    const [busyId, setBusyId] = useState("");
 
     useEffect(() => {
+        let active = true;
+
+        async function loadVendorOrders() {
+            setLoading(true);
+            setError("");
+            try {
+                const res = await apiFetch("/api/orders/vendor");
+                const list = Array.isArray(res?.orders)
+                    ? res.orders
+                    : Array.isArray(res?.items)
+                        ? res.items
+                        : Array.isArray(res)
+                            ? res
+                            : [];
+                if (active) setOrders(list);
+            } catch (err) {
+                if (active) {
+                    setError(err?.message || "Could not load incoming orders.");
+                    setOrders([]);
+                }
+            } finally {
+                if (active) setLoading(false);
+            }
+        }
+
         loadVendorOrders();
+        return () => {
+            active = false;
+        };
     }, []);
 
-    const filteredOrders = useMemo(() => {
-        if (filterStatus === "all") return orders;
-        return orders.filter(
-            (o) => String(o?.status || "pending").toLowerCase() === filterStatus
-        );
-    }, [orders, filterStatus]);
-
-    async function handleOrderAction(orderId, action) {
+    async function handleStatusChange(orderId, nextStatus) {
+        if (!orderId) return;
         setError("");
         setMessage("");
-        setUpdatingId(orderId);
-
-        const endpoint =
-            action === "accept"
-                ? `/api/orders/${orderId}/accept`
-                : `/api/orders/${orderId}/cancel`;
-        const nextStatus = action === "accept" ? "accepted" : "cancelled";
+        setBusyId(orderId);
 
         try {
-            await apiFetch(endpoint, {
-                method: "PATCH",
-            });
+            try {
+                await apiFetch(`/api/orders/${orderId}/status`, {
+                    method: "PATCH",
+                    body: JSON.stringify({ status: nextStatus }),
+                });
+            } catch {
+                await apiFetch(`/api/orders/${orderId}`, {
+                    method: "PATCH",
+                    body: JSON.stringify({ status: nextStatus }),
+                });
+            }
 
             setOrders((prev) =>
                 prev.map((o) =>
                     (o._id || o.id) === orderId ? { ...o, status: nextStatus } : o
                 )
             );
-            setMessage(
-                action === "accept"
-                    ? "Order accepted successfully."
-                    : "Order cancelled successfully."
-            );
+            setMessage(`Order status updated to "${nextStatus}".`);
         } catch (err) {
-            setError(err.message || `Could not ${action} this order.`);
+            setError(err?.message || "Could not update order status.");
         } finally {
-            setUpdatingId("");
+            setBusyId("");
         }
     }
 
     return (
-        <section className="space-y-6">
-            <div>
-                <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
-                    <ClipboardList className="h-6 w-6 text-orange-600" />
-                    <span>Customer Orders</span>
-                </h1>
-                <p className="mt-1 text-sm text-stone-600">
-                    Review incoming orders on your menu items. Pending orders can be
-                    accepted or cancelled once.
-                </p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-                {STATUS_TABS.map((tab) => (
-                    <button
-                        key={tab}
-                        type="button"
-                        onClick={() => setFilterStatus(tab)}
-                        className={`rounded-xl px-4 py-1.5 text-xs font-semibold capitalize transition ${filterStatus === tab
-                                ? "bg-orange-600 text-white shadow-sm"
-                                : "border border-stone-200 bg-white text-stone-700 hover:border-orange-300"
-                            }`}
-                    >
-                        {tab}
-                    </button>
-                ))}
-            </div>
-
-            {error && (
-                <div className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
-                    <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span>{error}</span>
-                </div>
-            )}
-
-            {message && (
-                <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    <span>{message}</span>
-                </div>
-            )}
-
-            {loading ? (
-                <div className="space-y-3">
-                    {[1, 2, 3].map((n) => (
-                        <div
-                            key={n}
-                            className="h-28 animate-pulse rounded-2xl border border-orange-100 bg-white"
-                        />
-                    ))}
-                </div>
-            ) : filteredOrders.length === 0 ? (
-                <div className="rounded-2xl border border-orange-100 bg-white p-10 text-center">
-                    <p className="text-base font-semibold text-stone-800">
-                        No {filterStatus === "all" ? "" : filterStatus} customer orders
-                    </p>
-                    <p className="mt-1 text-sm text-stone-500">
-                        Orders placed on your approved and active menu items will appear
-                        here.
+        <DashboardShell requiredRole="vendor">
+            <section className="space-y-6">
+                <div>
+                    <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
+                        <ClipboardList className="h-6 w-6 text-orange-600" />
+                        <span>Incoming Orders</span>
+                    </h1>
+                    <p className="mt-1 text-sm text-stone-600">
+                        Review customer orders for your menu items and update fulfillment
+                        status.
                     </p>
                 </div>
-            ) : (
-                <div className="space-y-4">
-                    {filteredOrders.map((order) => {
-                        const id = order._id || order.id;
-                        const status = String(order.status || "pending").toLowerCase();
-                        const itemTitle =
-                            order.itemName ||
-                            order.menuItem?.itemName ||
-                            order.item?.itemName ||
-                            "Pizza Order";
-                        const customerLabel =
-                            order.customerName ||
-                            order.customer?.name ||
-                            order.customerEmail ||
-                            "Customer";
-                        const isPending = status === "pending";
 
-                        return (
-                            <article
-                                key={id}
-                                className="flex flex-col justify-between gap-4 rounded-2xl border border-orange-100 bg-white p-5 shadow-sm sm:flex-row sm:items-center"
-                            >
-                                <div className="space-y-1.5">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <h2 className="text-base font-bold text-stone-900">
-                                            {itemTitle}
-                                        </h2>
-                                        <span
-                                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${getStatusBadge(
-                                                status
-                                            )}`}
-                                        >
-                                            {status}
-                                        </span>
-                                    </div>
+                {error && (
+                    <div className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+                        <AlertCircle className="h-4 w-4 shrink-0" />
+                        <span>{error}</span>
+                    </div>
+                )}
 
-                                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-600">
-                                        <span className="flex items-center gap-1">
-                                            <User className="h-3.5 w-3.5 text-orange-600" />
-                                            {customerLabel}
-                                        </span>
-                                        <span className="flex items-center gap-1">
-                                            <Calendar className="h-3.5 w-3.5 text-orange-600" />
-                                            {order.deliveryDate || "Scheduled"}
-                                        </span>
-                                        <span className="flex items-center gap-1">
-                                            <MapPin className="h-3.5 w-3.5 text-orange-600" />
-                                            {order.deliveryAddress || "Address provided"}
-                                        </span>
-                                    </div>
+                {message && (
+                    <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                        <CheckCircle2 className="h-4 w-4 shrink-0" />
+                        <span>{message}</span>
+                    </div>
+                )}
 
-                                    {(order.message || order.notes) && (
-                                        <p className="text-xs italic text-stone-500">
-                                            Customer Note: &ldquo;{order.message || order.notes}&rdquo;
-                                        </p>
-                                    )}
-                                </div>
+                {loading ? (
+                    <div className="space-y-3">
+                        {[1, 2, 3].map((n) => (
+                            <div
+                                key={n}
+                                className="h-24 animate-pulse rounded-2xl border border-orange-100 bg-white"
+                            />
+                        ))}
+                    </div>
+                ) : orders.length === 0 ? (
+                    <div className="rounded-2xl border border-orange-100 bg-white p-10 text-center">
+                        <p className="text-sm font-semibold text-stone-700">
+                            No incoming orders yet.
+                        </p>
+                    </div>
+                ) : (
+                    <div className="space-y-4">
+                        {orders.map((order, idx) => {
+                            const id = order._id || order.id || idx;
+                            const status = String(order.status || "pending").toLowerCase();
+                            const itemName =
+                                order.itemName ||
+                                order.menuItem?.itemName ||
+                                order.menuItem?.name ||
+                                order.pizzaName ||
+                                "Pizza Order";
+                            const qty = Number(order.quantity || 1);
+                            const customerName =
+                                order.customerName ||
+                                order.customer?.name ||
+                                order.user?.name ||
+                                order.customerEmail ||
+                                "Customer";
+                            const totalPrice = Number(getOrderTotal(order));
 
-                                <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
-                                    {order.price !== undefined && (
-                                        <span className="text-lg font-extrabold text-stone-900">
-                                            ${Number(order.price).toFixed(2)}
-                                        </span>
-                                    )}
-
-                                    {isPending && (
-                                        <div className="flex items-center gap-2">
-                                            <button
-                                                type="button"
-                                                disabled={updatingId === id}
-                                                onClick={() => handleOrderAction(id, "accept")}
-                                                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                            return (
+                                <article
+                                    key={id}
+                                    className="flex flex-col justify-between gap-4 rounded-2xl border border-orange-100 bg-white p-5 shadow-sm lg:flex-row lg:items-center"
+                                >
+                                    <div className="space-y-1.5">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <h2 className="text-base font-bold text-stone-900">
+                                                {itemName}
+                                                {qty > 1 ? ` × ${qty}` : ""}
+                                            </h2>
+                                            <span
+                                                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${getStatusStyle(
+                                                    status
+                                                )}`}
                                             >
-                                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                                <span>Accept</span>
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                disabled={updatingId === id}
-                                                onClick={() => handleOrderAction(id, "cancel")}
-                                                className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-60"
-                                            >
-                                                <XCircle className="h-3.5 w-3.5" />
-                                                <span>Cancel</span>
-                                            </button>
+                                                {status}
+                                            </span>
+                                            <span className="text-sm font-extrabold text-orange-600">
+                                                $
+                                                {Number.isNaN(totalPrice)
+                                                    ? "0.00"
+                                                    : totalPrice.toFixed(2)}
+                                            </span>
                                         </div>
-                                    )}
-                                </div>
-                            </article>
-                        );
-                    })}
-                </div>
-            )}
-        </section>
+
+                                        <p className="text-xs font-medium text-stone-700">
+                                            Customer: {customerName}
+                                        </p>
+
+                                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-600">
+                                            <span className="flex items-center gap-1">
+                                                <Calendar className="h-3.5 w-3.5 text-orange-600" />
+                                                Delivery: {formatDate(order.deliveryDate)}
+                                            </span>
+                                            {order.deliveryAddress && (
+                                                <span className="flex items-center gap-1">
+                                                    <MapPin className="h-3.5 w-3.5 text-orange-600" />
+                                                    {order.deliveryAddress}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        {order.message && (
+                                            <p className="text-xs text-stone-500">
+                                                Note: {order.message}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                        <label className="text-xs font-semibold text-stone-600">
+                                            Status:
+                                        </label>
+                                        <select
+                                            value={status}
+                                            disabled={busyId === (order._id || order.id)}
+                                            onChange={(e) =>
+                                                handleStatusChange(order._id || order.id, e.target.value)
+                                            }
+                                            className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold capitalize text-stone-800 outline-none focus:border-orange-500 disabled:opacity-50"
+                                        >
+                                            {ORDER_STATUSES.map((st) => (
+                                                <option key={st} value={st}>
+                                                    {st}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </article>
+                            );
+                        })}
+                    </div>
+                )}
+            </section>
+        </DashboardShell>
     );
 }

@@ -3,233 +3,240 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pizza, UserPlus, AlertCircle, CheckCircle2 } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import GoogleAuthButton from "@/components/GoogleAuthButton";
 import { setAuthSession } from "@/lib/auth";
-
-function validatePassword(password) {
-    if (password.length < 6) {
-        return "Password must be at least 6 characters long.";
-    }
-    if (!/[A-Z]/.test(password)) {
-        return "Password must include at least one uppercase letter.";
-    }
-    if (!/[a-z]/.test(password)) {
-        return "Password must include at least one lowercase letter.";
-    }
-    return "";
-}
 
 export default function RegisterPage() {
     const router = useRouter();
-
     const [name, setName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const [image, setImage] = useState("");
     const [role, setRole] = useState("customer");
     const [businessName, setBusinessName] = useState("");
-    const [submitting, setSubmitting] = useState(false);
+    const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
-    const [success, setSuccess] = useState("");
 
     async function handleSubmit(e) {
         e.preventDefault();
         setError("");
-        setSuccess("");
+        setLoading(true);
 
-        if (!name.trim() || !email.trim() || !password) {
-            setError("Full name, email, and password are required.");
-            return;
-        }
-
-        const pwdError = validatePassword(password);
-        if (pwdError) {
-            setError(pwdError);
-            return;
-        }
-
-        const safeRole = role === "vendor" ? "vendor" : "customer";
-
-        setSubmitting(true);
         try {
-            const data = await apiFetch("/api/auth/register", {
-                method: "POST",
-                body: JSON.stringify({
-                    name: name.trim(),
-                    email: email.trim().toLowerCase(),
-                    password,
-                    image: image.trim(),
-                    role: safeRole,
-                    ...(safeRole === "vendor" && businessName.trim()
-                        ? { businessName: businessName.trim() }
-                        : {}),
-                }),
-            });
+            const apiBase =
+                process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
-            const user = data?.user || {
+            const payload = {
                 name: name.trim(),
-                email: email.trim().toLowerCase(),
-                image: image.trim(),
-                role: safeRole,
-                businessName: safeRole === "vendor" ? businessName.trim() : "",
+                email: email.trim(),
+                password,
+                role,
+                ...(role === "vendor" && businessName.trim()
+                    ? { businessName: businessName.trim() }
+                    : {}),
             };
 
-            const token = data?.token || data?.accessToken || "";
-            if (token) {
-                setAuthSession(token, user);
-            } else if (typeof window !== "undefined") {
-                window.localStorage.setItem("pizzahub_user", JSON.stringify(user));
+            const res = await fetch(`${apiBase}/api/auth/sign-up/email`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify(payload),
+            });
+
+            const data = await res.json().catch(() => ({}));
+
+            if (!res.ok) {
+                setError(data?.message || "Could not create account");
+                setLoading(false);
+                return;
+            }
+
+            const returnedUser = data?.user || data?.data?.user || null;
+            const returnedToken =
+                data?.token ||
+                data?.session?.token ||
+                data?.data?.token ||
+                "";
+
+            const resolvedUser = returnedUser
+                ? {
+                    ...returnedUser,
+                    role: returnedUser.role || role,
+                    ...(role === "vendor" && businessName.trim()
+                        ? {
+                            businessName:
+                                returnedUser.businessName || businessName.trim(),
+                        }
+                        : {}),
+                }
+                : {
+                    name: name.trim(),
+                    email: email.trim(),
+                    role,
+                    ...(role === "vendor" && businessName.trim()
+                        ? { businessName: businessName.trim() }
+                        : {}),
+                };
+
+            if (typeof window !== "undefined") {
+                window.sessionStorage.removeItem("pizzahub_logged_out");
+            }
+
+            if (typeof setAuthSession === "function") {
+                setAuthSession({ user: resolvedUser, token: returnedToken });
+            }
+
+            if (typeof window !== "undefined") {
+                window.localStorage.setItem(
+                    "pizzahub_user",
+                    JSON.stringify(resolvedUser)
+                );
+                window.localStorage.setItem("user", JSON.stringify(resolvedUser));
+                if (returnedToken) {
+                    window.localStorage.setItem("pizzahub_token", returnedToken);
+                    window.localStorage.setItem("token", returnedToken);
+                }
                 window.dispatchEvent(new Event("pizzahub-auth-updated"));
             }
 
-            setSuccess("Account created successfully! Redirecting...");
-
-            setTimeout(() => {
-                if (user.role === "vendor") {
-                    router.push("/dashboard/vendor/menu");
-                } else {
-                    router.push("/dashboard/customer");
-                }
-            }, 600);
-        } catch (err) {
-            setError(err.message || "Could not create account. Please try again.");
-        } finally {
-            setSubmitting(false);
+            const finalRole = String(resolvedUser?.role || role).toLowerCase();
+            if (finalRole === "vendor") {
+                router.replace("/dashboard/vendor");
+            } else if (finalRole === "customer") {
+                router.replace("/dashboard/customer");
+            } else {
+                router.replace("/dashboard");
+            }
+            router.refresh();
+        } catch {
+            setError("Something went wrong. Please try again.");
+            setLoading(false);
         }
     }
 
     return (
-        <section className="mx-auto max-w-md space-y-6">
-            <div className="text-center">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-600 text-white shadow-sm">
-                    <Pizza className="h-6 w-6" />
-                </div>
-                <h1 className="mt-3 text-3xl font-bold tracking-tight text-stone-900">
-                    Create Your Account
+        <div className="flex min-h-screen items-center justify-center bg-gray-100 px-4 py-8">
+            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-md">
+                <h1 className="mb-2 text-center text-2xl font-bold text-gray-900">
+                    Create an Account
                 </h1>
-                <p className="mt-1 text-sm text-stone-600">
-                    Sign up as a Customer to order pizzas or as a Vendor to list your
-                    menu.
+                <p className="mb-6 text-center text-sm text-gray-500">
+                    Join PizzaHub and get started.
                 </p>
-            </div>
 
-            <form
-                onSubmit={handleSubmit}
-                className="space-y-4 rounded-2xl border border-orange-100 bg-white p-6 shadow-sm"
-            >
-                <div>
-                    <label className="block text-sm font-medium text-stone-700">
-                        Full Name *
-                    </label>
-                    <input
-                        type="text"
-                        required
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="Enter your full name"
-                        className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
-                    />
-                </div>
+                {error && (
+                    <div className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
+                        {error}
+                    </div>
+                )}
 
-                <div>
-                    <label className="block text-sm font-medium text-stone-700">
-                        Email Address *
-                    </label>
-                    <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="you@example.com"
-                        className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
-                    />
-                </div>
-
-                <div>
-                    <label className="block text-sm font-medium text-stone-700">
-                        Password *
-                    </label>
-                    <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Min 6 chars, 1 uppercase & 1 lowercase"
-                        className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
-                    />
-                    <p className="mt-1 text-xs text-stone-500">
-                        Must be at least 6 characters with at least one uppercase and one
-                        lowercase letter.
-                    </p>
-                </div>
-
-                <div>
-                    <label className="block text-sm font-medium text-stone-700">
-                        Account Role *
-                    </label>
-                    <select
-                        value={role}
-                        onChange={(e) => setRole(e.target.value)}
-                        className="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm outline-none focus:border-orange-500"
-                    >
-                        <option value="customer">Customer</option>
-                        <option value="vendor">Vendor (Restaurant Owner)</option>
-                    </select>
-                </div>
-
-                {role === "vendor" && (
+                <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
-                        <label className="block text-sm font-medium text-stone-700">
-                            Restaurant / Business Name
+                        <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                            Select Account Role
+                        </label>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <button
+                                type="button"
+                                onClick={() => setRole("customer")}
+                                className={`rounded-xl border px-3 py-2.5 text-left transition ${role === "customer"
+                                    ? "border-orange-600 bg-orange-50 text-orange-900 ring-1 ring-orange-600"
+                                    : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
+                                    }`}
+                            >
+                                <p className="text-sm font-semibold">Customer</p>
+                                <p className="text-xs text-gray-500">Browse &amp; order pizza</p>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setRole("vendor")}
+                                className={`rounded-xl border px-3 py-2.5 text-left transition ${role === "vendor"
+                                    ? "border-orange-600 bg-orange-50 text-orange-900 ring-1 ring-orange-600"
+                                    : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
+                                    }`}
+                            >
+                                <p className="text-sm font-semibold">Vendor</p>
+                                <p className="text-xs text-gray-500">Sell &amp; manage menu</p>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="mb-1 block text-sm font-medium text-gray-700">
+                            Full Name
                         </label>
                         <input
                             type="text"
-                            value={businessName}
-                            onChange={(e) => setBusinessName(e.target.value)}
-                            placeholder="e.g. Napoli Oven House"
-                            className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
+                            required
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            placeholder="Your Name"
+                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none"
                         />
                     </div>
-                )}
 
-                <div>
-                    <label className="block text-sm font-medium text-stone-700">
-                        Profile Image URL (Optional)
-                    </label>
-                    <input
-                        type="url"
-                        value={image}
-                        onChange={(e) => setImage(e.target.value)}
-                        placeholder="https://i.ibb.co/..."
-                        className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
-                    />
+                    {role === "vendor" && (
+                        <div>
+                            <label className="mb-1 block text-sm font-medium text-gray-700">
+                                Kitchen / Business Name (Optional)
+                            </label>
+                            <input
+                                type="text"
+                                value={businessName}
+                                onChange={(e) => setBusinessName(e.target.value)}
+                                placeholder="e.g., Napoli Oven Kitchen"
+                                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none"
+                            />
+                        </div>
+                    )}
+
+                    <div>
+                        <label className="mb-1 block text-sm font-medium text-gray-700">
+                            Email
+                        </label>
+                        <input
+                            type="email"
+                            required
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="you@example.com"
+                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none"
+                        />
+                    </div>
+
+                    <div>
+                        <label className="mb-1 block text-sm font-medium text-gray-700">
+                            Password
+                        </label>
+                        <input
+                            type="password"
+                            required
+                            minLength={8}
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="At least 8 characters"
+                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none"
+                        />
+                    </div>
+
+                    <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-60"
+                    >
+                        {loading ? "Creating account..." : "Register"}
+                    </button>
+                </form>
+
+                <div className="my-5 flex items-center gap-3">
+                    <div className="h-px flex-1 bg-gray-200" />
+                    <span className="text-xs text-gray-400">OR</span>
+                    <div className="h-px flex-1 bg-gray-200" />
                 </div>
 
-                {error && (
-                    <div className="flex items-center gap-2 rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
-                        <AlertCircle className="h-4 w-4 shrink-0" />
-                        <span>{error}</span>
-                    </div>
-                )}
+                <GoogleAuthButton label="Sign up with Google" role={role} />
 
-                {success && (
-                    <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
-                        <CheckCircle2 className="h-4 w-4 shrink-0" />
-                        <span>{success}</span>
-                    </div>
-                )}
-
-                <button
-                    type="submit"
-                    disabled={submitting}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-600 py-2.5 text-sm font-semibold text-white transition hover:bg-orange-700 disabled:opacity-60"
-                >
-                    <UserPlus className="h-4 w-4" />
-                    <span>{submitting ? "Creating Account..." : "Sign Up"}</span>
-                </button>
-
-                <p className="text-center text-xs text-stone-600">
+                <p className="mt-6 text-center text-sm text-gray-600">
                     Already have an account?{" "}
                     <Link
                         href="/login"
@@ -238,7 +245,7 @@ export default function RegisterPage() {
                         Sign In
                     </Link>
                 </p>
-            </form>
-        </section>
+            </div>
+        </div>
     );
 }

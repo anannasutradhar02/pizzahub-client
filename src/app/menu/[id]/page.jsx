@@ -18,7 +18,7 @@ import { getAuthUser } from "@/lib/auth";
 function MenuItemDetailsContent() {
     const params = useParams();
     const router = useRouter();
-    const itemId = params?.id;
+    const routeItemId = params?.id;
 
     const [item, setItem] = useState(null);
     const [selectedImageIdx, setSelectedImageIdx] = useState(0);
@@ -26,6 +26,7 @@ function MenuItemDetailsContent() {
     const [error, setError] = useState("");
 
     const [user, setUser] = useState(null);
+    const [quantity, setQuantity] = useState(1);
     const [deliveryDate, setDeliveryDate] = useState("");
     const [deliveryAddress, setDeliveryAddress] = useState("");
     const [message, setMessage] = useState("");
@@ -34,18 +35,29 @@ function MenuItemDetailsContent() {
     const [orderSuccess, setOrderSuccess] = useState("");
 
     useEffect(() => {
-        setUser(getAuthUser());
+        function syncUser() {
+            setUser(getAuthUser());
+        }
+
+        syncUser();
+        window.addEventListener("pizzahub-auth-updated", syncUser);
+        window.addEventListener("storage", syncUser);
+
+        return () => {
+            window.removeEventListener("pizzahub-auth-updated", syncUser);
+            window.removeEventListener("storage", syncUser);
+        };
     }, []);
 
     useEffect(() => {
-        if (!itemId) return;
+        if (!routeItemId) return;
         let active = true;
 
         async function loadItem() {
             setLoading(true);
             setError("");
             try {
-                const data = await apiFetch(`/api/menu/${itemId}`);
+                const data = await apiFetch(`/api/menu/${routeItemId}`);
                 const resolved = data?.item || data?.menuItem || data;
                 if (active) {
                     setItem(resolved || null);
@@ -53,7 +65,7 @@ function MenuItemDetailsContent() {
                 }
             } catch (err) {
                 if (active) {
-                    setError(err.message || "Could not load menu item details.");
+                    setError(err?.message || "Could not load menu item details.");
                     setItem(null);
                 }
             } finally {
@@ -65,7 +77,7 @@ function MenuItemDetailsContent() {
         return () => {
             active = false;
         };
-    }, [itemId]);
+    }, [routeItemId]);
 
     const images = useMemo(() => {
         if (!item) return [];
@@ -76,6 +88,11 @@ function MenuItemDetailsContent() {
         return single ? [single] : [];
     }, [item]);
 
+    const unitPrice = Number(item?.price ?? 0);
+    const qtyNum = Math.max(1, Number(quantity || 1));
+    const totalPrice = (Number.isFinite(unitPrice) ? unitPrice : 0) * qtyNum;
+    const todayStr = new Date().toISOString().split("T")[0];
+
     async function handlePlaceOrder(e) {
         e.preventDefault();
         setOrderError("");
@@ -83,6 +100,15 @@ function MenuItemDetailsContent() {
 
         if (!user) {
             setOrderError("Please sign in as a customer to place an order.");
+            return;
+        }
+
+        const resolvedItemId = String(
+            item?._id || item?.id || routeItemId || ""
+        ).trim();
+
+        if (!resolvedItemId) {
+            setOrderError("Valid itemId is required.");
             return;
         }
 
@@ -96,7 +122,9 @@ function MenuItemDetailsContent() {
             await apiFetch("/api/orders", {
                 method: "POST",
                 body: JSON.stringify({
-                    menuItemId: item?._id || item?.id || itemId,
+                    itemId: resolvedItemId,
+                    menuItemId: resolvedItemId,
+                    quantity: qtyNum,
                     deliveryDate: deliveryDate.trim(),
                     deliveryAddress: deliveryAddress.trim(),
                     message: message.trim(),
@@ -108,7 +136,7 @@ function MenuItemDetailsContent() {
                 router.push("/dashboard/customer/orders");
             }, 700);
         } catch (err) {
-            setOrderError(err.message || "Could not place your order.");
+            setOrderError(err?.message || "Could not place your order.");
         } finally {
             setSubmitting(false);
         }
@@ -142,7 +170,7 @@ function MenuItemDetailsContent() {
                             {images[selectedImageIdx] ? (
                                 <img
                                     src={images[selectedImageIdx]}
-                                    alt={item.itemName || "Pizza"}
+                                    alt={item.itemName || item.name || "Pizza"}
                                     className="h-full w-full object-cover"
                                 />
                             ) : (
@@ -166,7 +194,7 @@ function MenuItemDetailsContent() {
                                     >
                                         <img
                                             src={url}
-                                            alt={`${item.itemName || "Pizza"} ${idx + 1}`}
+                                            alt={`${item.itemName || item.name || "Pizza"} ${idx + 1}`}
                                             className="h-full w-full object-cover"
                                         />
                                     </button>
@@ -180,18 +208,21 @@ function MenuItemDetailsContent() {
                                     {item.category || "Pizza"}
                                 </span>
                                 <span className="text-2xl font-extrabold text-stone-900">
-                                    ${Number(item.price ?? 0).toFixed(2)}
+                                    ${unitPrice.toFixed(2)}
                                 </span>
                             </div>
 
                             <h1 className="text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
-                                {item.itemName || "Pizza Item"}
+                                {item.itemName || item.name || "Pizza Item"}
                             </h1>
 
                             <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-stone-600">
                                 <span className="flex items-center gap-1.5">
                                     <Store className="h-4 w-4 text-orange-600" />
-                                    {item.businessName || item.vendorName || "PizzaHub Kitchen"}
+                                    {item.businessName ||
+                                        item.vendorName ||
+                                        item.vendor?.businessName ||
+                                        "PizzaHub Kitchen"}
                                 </span>
                                 {item.location && (
                                     <span className="flex items-center gap-1.5">
@@ -238,12 +269,29 @@ function MenuItemDetailsContent() {
                             ) : (
                                 <form onSubmit={handlePlaceOrder} className="mt-5 space-y-4">
                                     <div>
+                                        <label className="block text-sm font-medium text-stone-700">
+                                            Quantity
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={20}
+                                            value={quantity}
+                                            onChange={(e) =>
+                                                setQuantity(Math.max(1, Number(e.target.value) || 1))
+                                            }
+                                            className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
+                                        />
+                                    </div>
+
+                                    <div>
                                         <label className="flex items-center gap-1.5 text-sm font-medium text-stone-700">
                                             <Calendar className="h-4 w-4 text-orange-600" />
                                             <span>Delivery Date *</span>
                                         </label>
                                         <input
                                             type="date"
+                                            min={todayStr}
                                             required
                                             value={deliveryDate}
                                             onChange={(e) => setDeliveryDate(e.target.value)}
@@ -276,6 +324,13 @@ function MenuItemDetailsContent() {
                                             placeholder="Extra chili flakes, call on arrival..."
                                             className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
                                         />
+                                    </div>
+
+                                    <div className="flex items-center justify-between rounded-xl bg-orange-50 px-4 py-2.5 text-sm font-bold text-stone-900">
+                                        <span>Estimated Total</span>
+                                        <span className="text-orange-700">
+                                            ${totalPrice.toFixed(2)}
+                                        </span>
                                     </div>
 
                                     {orderError && (

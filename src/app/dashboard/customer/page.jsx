@@ -9,9 +9,10 @@ import {
     XCircle,
     UtensilsCrossed,
     ArrowRight,
+    LogIn,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { getAuthUser } from "@/lib/auth";
+import { getAuthUser, getRoleDashboardPath } from "@/lib/auth";
 
 function getStatusBadge(status) {
     const s = String(status || "pending").toLowerCase();
@@ -24,6 +25,16 @@ function getStatusBadge(status) {
     return "bg-amber-50 text-amber-800 ring-1 ring-amber-200";
 }
 
+function getOrderAmount(order) {
+    if (typeof order?.totalPrice === "number") return order.totalPrice;
+    if (typeof order?.totalAmount === "number") return order.totalAmount;
+    if (typeof order?.price === "number") {
+        const qty = Number(order?.quantity || 1);
+        return order.price * (qty > 0 ? qty : 1);
+    }
+    return null;
+}
+
 export default function CustomerDashboardPage() {
     const [user, setUser] = useState(null);
     const [orders, setOrders] = useState([]);
@@ -31,13 +42,27 @@ export default function CustomerDashboardPage() {
     const [error, setError] = useState("");
 
     useEffect(() => {
-        const authUser = getAuthUser();
-        setUser(authUser);
+        function syncUser() {
+            setUser(getAuthUser());
+        }
 
+        syncUser();
+        window.addEventListener("pizzahub-auth-updated", syncUser);
+        window.addEventListener("storage", syncUser);
+
+        return () => {
+            window.removeEventListener("pizzahub-auth-updated", syncUser);
+            window.removeEventListener("storage", syncUser);
+        };
+    }, []);
+
+    useEffect(() => {
         let active = true;
+
         async function loadOrders() {
             setLoading(true);
             setError("");
+
             try {
                 const data = await apiFetch("/api/orders/my");
                 const list = Array.isArray(data?.orders)
@@ -50,7 +75,7 @@ export default function CustomerDashboardPage() {
                 if (active) setOrders(list);
             } catch (err) {
                 if (active) {
-                    setError(err.message || "Could not load your orders.");
+                    setError(err?.message || "Could not load your orders.");
                     setOrders([]);
                 }
             } finally {
@@ -85,6 +110,10 @@ export default function CustomerDashboardPage() {
         };
     }, [orders]);
 
+    const role = String(user?.role || "customer").toLowerCase();
+    const wrongRolePath =
+        user && role !== "customer" ? getRoleDashboardPath(role) : null;
+
     return (
         <section className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-orange-100 bg-white p-6 shadow-sm">
@@ -109,15 +138,41 @@ export default function CustomerDashboardPage() {
                         <UtensilsCrossed className="h-4 w-4" />
                         <span>Browse Menu</span>
                     </Link>
-                    <Link
-                        href="/dashboard/customer/orders"
-                        className="inline-flex items-center gap-2 rounded-xl border border-stone-200 px-4 py-2.5 text-sm font-semibold text-stone-800 transition hover:border-orange-300 hover:text-orange-600"
-                    >
-                        <span>All Orders</span>
-                        <ArrowRight className="h-4 w-4" />
-                    </Link>
+
+                    {user ? (
+                        <Link
+                            href="/dashboard/customer/orders"
+                            className="inline-flex items-center gap-2 rounded-xl border border-stone-200 px-4 py-2.5 text-sm font-semibold text-stone-800 transition hover:border-orange-300 hover:text-orange-600"
+                        >
+                            <span>All Orders</span>
+                            <ArrowRight className="h-4 w-4" />
+                        </Link>
+                    ) : (
+                        <Link
+                            href="/login"
+                            className="inline-flex items-center gap-2 rounded-xl border border-stone-200 px-4 py-2.5 text-sm font-semibold text-stone-800 transition hover:border-orange-300 hover:text-orange-600"
+                        >
+                            <LogIn className="h-4 w-4 text-orange-600" />
+                            <span>Login</span>
+                        </Link>
+                    )}
                 </div>
             </div>
+
+            {wrongRolePath && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-sm text-amber-900">
+                    <span>
+                        You are signed in as <strong>{role}</strong>. Open your role
+                        workspace for full management controls.
+                    </span>
+                    <Link
+                        href={wrongRolePath}
+                        className="font-semibold text-orange-700 hover:underline"
+                    >
+                        Go to {role} dashboard →
+                    </Link>
+                </div>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-2xl border border-orange-100 bg-white p-5 shadow-sm">
@@ -208,14 +263,16 @@ export default function CustomerDashboardPage() {
                     </div>
                 ) : (
                     <div className="mt-4 divide-y divide-stone-100">
-                        {orders.slice(0, 5).map((order) => {
-                            const id = order._id || order.id;
+                        {orders.slice(0, 5).map((order, idx) => {
+                            const id = order._id || order.id || idx;
                             const title =
                                 order.itemName ||
                                 order.menuItem?.itemName ||
+                                order.menuItem?.name ||
                                 order.item?.itemName ||
                                 "Pizza Order";
                             const st = String(order.status || "pending").toLowerCase();
+                            const amount = getOrderAmount(order);
 
                             return (
                                 <div
@@ -231,9 +288,9 @@ export default function CustomerDashboardPage() {
                                     </div>
 
                                     <div className="flex items-center gap-3">
-                                        {order.price !== undefined && (
+                                        {amount !== null && !Number.isNaN(Number(amount)) && (
                                             <span className="text-sm font-bold text-stone-900">
-                                                ${Number(order.price).toFixed(2)}
+                                                ${Number(amount).toFixed(2)}
                                             </span>
                                         )}
                                         <span

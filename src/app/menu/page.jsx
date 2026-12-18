@@ -29,6 +29,20 @@ function getItemImage(item) {
     return item?.imageUrl || item?.image || "";
 }
 
+function getItemTitle(item) {
+    return item?.itemName || item?.name || "Delicious Pizza";
+}
+
+function getVendorName(item) {
+    return (
+        item?.businessName ||
+        item?.vendorName ||
+        item?.vendor?.businessName ||
+        item?.vendor?.name ||
+        "PizzaHub Kitchen"
+    );
+}
+
 function isPubliclyAvailable(item) {
     const status = String(item?.status || "approved").toLowerCase();
     const isApproved = status === "approved";
@@ -64,7 +78,7 @@ export default function MenuPage() {
                 }
             } catch (err) {
                 if (active) {
-                    setError(err.message || "Could not load menu items.");
+                    setError(err?.message || "Could not load menu items.");
                     setItems([]);
                 }
             } finally {
@@ -90,13 +104,17 @@ export default function MenuPage() {
             if (!matchesCategory) return false;
             if (!q) return true;
 
-            const name = String(item?.itemName || "").toLowerCase();
+            const name = String(getItemTitle(item)).toLowerCase();
+            const description = String(item?.description || "").toLowerCase();
             const location = String(item?.location || "").toLowerCase();
-            const vendor = String(
-                item?.businessName || item?.vendorName || ""
-            ).toLowerCase();
+            const vendor = String(getVendorName(item)).toLowerCase();
 
-            return name.includes(q) || location.includes(q) || vendor.includes(q);
+            return (
+                name.includes(q) ||
+                description.includes(q) ||
+                location.includes(q) ||
+                vendor.includes(q)
+            );
         });
     }, [items, search, selectedCategory]);
 
@@ -181,11 +199,11 @@ export default function MenuPage() {
                 </div>
             ) : (
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    {filteredItems.map((item) => {
-                        const id = item._id || item.id;
+                    {filteredItems.map((item, idx) => {
+                        const id = item._id || item.id || idx;
                         const img = getItemImage(item);
-                        const vendorLabel =
-                            item.businessName || item.vendorName || "PizzaHub Kitchen";
+                        const title = getItemTitle(item);
+                        const vendorLabel = getVendorName(item);
 
                         return (
                             <article
@@ -197,7 +215,7 @@ export default function MenuPage() {
                                         {img ? (
                                             <img
                                                 src={img}
-                                                alt={item.itemName || "Pizza"}
+                                                alt={title}
                                                 className="h-full w-full object-cover transition duration-300 hover:scale-105"
                                             />
                                         ) : (
@@ -218,7 +236,7 @@ export default function MenuPage() {
                                         </div>
 
                                         <h2 className="line-clamp-1 text-lg font-bold text-stone-900">
-                                            {item.itemName || "Delicious Pizza"}
+                                            {title}
                                         </h2>
 
                                         {item.description && (
@@ -247,7 +265,7 @@ export default function MenuPage() {
                                         href={`/menu/${id}`}
                                         className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-orange-700"
                                     >
-                                        <span>View Details & Order</span>
+                                        <span>View Details &amp; Order</span>
                                         <ArrowRight className="h-4 w-4" />
                                     </Link>
                                 </div>
