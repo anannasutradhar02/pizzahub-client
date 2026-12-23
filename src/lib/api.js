@@ -16,7 +16,6 @@ function buildUrl(endpoint) {
 async function parseResponseBody(response) {
   const contentType = response.headers.get("content-type") || "";
   const rawText = await response.text().catch(() => "");
-
   if (!rawText) return null;
 
   if (contentType.includes("application/json")) {
@@ -43,14 +42,19 @@ export async function apiFetch(endpoint, options = {}) {
     ...restOptions
   } = options;
 
-  const token = getAuthToken();
   const isFormData =
     typeof FormData !== "undefined" && restOptions.body instanceof FormData;
 
+  const token = getAuthToken();
+  const normalizedCustomHeaders = customHeaders || {};
+  const hasAuthHeader = Object.keys(normalizedCustomHeaders).some(
+    (key) => key.toLowerCase() === "authorization"
+  );
+
   const headers = {
     ...(isFormData ? {} : { "Content-Type": "application/json" }),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(customHeaders || {}),
+    ...(token && !hasAuthHeader ? { Authorization: `Bearer ${token}` } : {}),
+    ...normalizedCustomHeaders,
   };
 
   let response;
@@ -77,6 +81,7 @@ export async function apiFetch(endpoint, options = {}) {
     typeof window !== "undefined"
   ) {
     clearAuthSession();
+    window.dispatchEvent(new Event("pizzahub-auth-updated"));
   }
 
   if (!response.ok) {

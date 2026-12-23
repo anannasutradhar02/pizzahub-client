@@ -1,88 +1,174 @@
-const TOKEN_KEY = "pizzahub_token";
-const USER_KEY = "pizzahub_user";
+"use client";
+
+const USER_KEYS = ["pizzahub_user", "user", "auth_user"];
+const TOKEN_KEYS = ["pizzahub_token", "token", "accessToken"];
+const COOKIE_TOKEN_NAMES = ["pizzahub_token", "token"];
 const LOGGED_OUT_KEY = "pizzahub_logged_out";
 
-function notifyAuthChange() {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("pizzahub-auth-updated"));
-  }
+export function normalizeRole(role) {
+    const value = String(role || "customer").trim().toLowerCase();
+    if (value === "admin") return "admin";
+    if (value === "vendor" || value === "seller" || value === "kitchen") {
+        return "vendor";
+    }
+    return "customer";
+}
+
+export function getDashboardPathByRole(role) {
+    const normalized = normalizeRole(role);
+    if (normalized === "admin") return "/dashboard/admin";
+    if (normalized === "vendor") return "/dashboard/vendor";
+    return "/dashboard/customer";
+}
+
+export function isUserBlocked(user) {
+    if (!user || typeof user !== "object") return false;
+    return (
+        user.isBlocked === true ||
+        user.blocked === true ||
+        String(user.status || "").trim().toLowerCase() === "blocked"
+    );
+}
+
+function readCookieToken() {
+    if (typeof document === "undefined") return null;
+    try {
+        const parts = document.cookie ? document.cookie.split(";") : [];
+        for (const part of parts) {
+            const [rawName, ...rest] = part.trim().split("=");
+            if (COOKIE_TOKEN_NAMES.includes(rawName)) {
+                const value = decodeURIComponent(rest.join("=") || "").trim();
+                if (value && value !== "undefined" && value !== "null") {
+                    return value;
+                }
+            }
+        }
+    } catch {
+        return null;
+    }
+    return null;
+}
+
+function writeCookieToken(token) {
+    if (typeof document === "undefined") return;
+    try {
+        const isHttps =
+            typeof window !== "undefined" && window.location?.protocol === "https:";
+        const secureAttr = isHttps ? "; Secure" : "";
+        const encoded = encodeURIComponent(token.trim());
+        document.cookie = `pizzahub_token=${encoded}; Path=/; Max-Age=604800; SameSite=Lax${secureAttr}`;
+    } catch {
+        // Ignore cookie write errors
+    }
+}
+
+function clearCookieTokens() {
+    if (typeof document === "undefined") return;
+    try {
+        for (const name of COOKIE_TOKEN_NAMES) {
+            document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax`;
+        }
+    } catch {
+        // Ignore cookie clear errors
+    }
 }
 
 export function getAuthToken() {
-  if (typeof window === "undefined") return null;
-  return (
-    window.localStorage.getItem(TOKEN_KEY) ||
-    window.sessionStorage.getItem(TOKEN_KEY) ||
-    null
-  );
+    if (typeof window === "undefined") return null;
+    try {
+        if (window.sessionStorage.getItem(LOGGED_OUT_KEY) === "1") {
+            return null;
+        }
+        for (const key of TOKEN_KEYS) {
+            const val =
+                window.localStorage.getItem(key) ||
+                window.sessionStorage.getItem(key);
+            if (val && val !== "undefined" && val !== "null" && val.trim()) {
+                return val.trim();
+            }
+        }
+        return readCookieToken();
+    } catch {
+        return null;
+    }
 }
 
 export function getAuthUser() {
-  if (typeof window === "undefined") return null;
-  const raw =
-    window.localStorage.getItem(USER_KEY) ||
-    window.sessionStorage.getItem(USER_KEY);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    window.localStorage.removeItem(USER_KEY);
-    window.sessionStorage.removeItem(USER_KEY);
+    if (typeof window === "undefined") return null;
+    try {
+        if (window.sessionStorage.getItem(LOGGED_OUT_KEY) === "1") {
+            return null;
+        }
+        for (const key of USER_KEYS) {
+            const raw =
+                window.localStorage.getItem(key) ||
+                window.sessionStorage.getItem(key);
+            if (!raw) continue;
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+                const userObj =
+                    parsed.user && typeof parsed.user === "object"
+                        ? parsed.user
+                        : parsed;
+                const resolvedId = String(userObj.id || userObj._id || "");
+                return {
+                    ...userObj,
+                    ...(resolvedId ? { id: resolvedId } : {}),
+                    role: normalizeRole(userObj.role),
+                    isBlocked: isUserBlocked(userObj),
+                };
+            }
+        }
+    } catch {
+        return null;
+    }
     return null;
-  }
 }
 
-export function setAuthSession({ token, user } = {}, remember = true) {
-  if (typeof window === "undefined") return;
-  const storage = remember ? window.localStorage : window.sessionStorage;
-  const otherStorage = remember ? window.sessionStorage : window.localStorage;
+export function setAuthSession({ user, token } = {}) {
+    if (typeof window === "undefined") return;
+    try {
+        window.sessionStorage.removeItem(LOGGED_OUT_KEY);
 
-  otherStorage.removeItem(TOKEN_KEY);
-  otherStorage.removeItem(USER_KEY);
-  window.sessionStorage.removeItem(LOGGED_OUT_KEY);
-
-  if (token) {
-    storage.setItem(TOKEN_KEY, token);
-  } else {
-    storage.removeItem(TOKEN_KEY);
-  }
-
-  if (user && typeof user === "object") {
-    storage.setItem(USER_KEY, JSON.stringify(user));
-  } else {
-    storage.removeItem(USER_KEY);
-  }
-
-  notifyAuthChange();
-}
-
-export function updateAuthUser(partialUser) {
-  if (typeof window === "undefined") return null;
-  const current = getAuthUser() || {};
-  const next = { ...current, ...partialUser };
-  const hasLocalUser = Boolean(window.localStorage.getItem(USER_KEY));
-  const targetStorage = hasLocalUser
-    ? window.localStorage
-    : window.sessionStorage;
-  targetStorage.setItem(USER_KEY, JSON.stringify(next));
-  window.sessionStorage.removeItem(LOGGED_OUT_KEY);
-  notifyAuthChange();
-  return next;
+        if (user && typeof user === "object") {
+            const resolvedId = String(user.id || user._id || "");
+            const normalizedUser = {
+                ...user,
+                ...(resolvedId ? { id: resolvedId } : {}),
+                role: normalizeRole(user.role),
+                isBlocked: isUserBlocked(user),
+            };
+            const serialized = JSON.stringify(normalizedUser);
+            window.localStorage.setItem("pizzahub_user", serialized);
+            window.localStorage.setItem("user", serialized);
+            window.sessionStorage.removeItem("auth_user");
+        }
+        if (typeof token === "string" && token.trim()) {
+            const cleanToken = token.trim();
+            window.localStorage.setItem("pizzahub_token", cleanToken);
+            window.localStorage.setItem("token", cleanToken);
+            window.sessionStorage.removeItem("accessToken");
+            writeCookieToken(cleanToken);
+        }
+        window.dispatchEvent(new Event("pizzahub-auth-updated"));
+    } catch {
+        // Ignore storage quota or private mode errors
+    }
 }
 
 export function clearAuthSession() {
-  if (typeof window === "undefined") return;
-  window.localStorage.removeItem(TOKEN_KEY);
-  window.localStorage.removeItem(USER_KEY);
-  window.sessionStorage.removeItem(TOKEN_KEY);
-  window.sessionStorage.removeItem(USER_KEY);
-  window.sessionStorage.setItem(LOGGED_OUT_KEY, "1");
-  notifyAuthChange();
+    if (typeof window === "undefined") return;
+    try {
+        for (const key of [...USER_KEYS, ...TOKEN_KEYS]) {
+            window.localStorage.removeItem(key);
+            window.sessionStorage.removeItem(key);
+        }
+        window.sessionStorage.setItem(LOGGED_OUT_KEY, "1");
+        clearCookieTokens();
+        window.dispatchEvent(new Event("pizzahub-auth-updated"));
+    } catch {
+        // Ignore storage errors
+    }
 }
 
-export function getRoleDashboardPath(role) {
-  const normalized = String(role || "customer").toLowerCase();
-  if (normalized === "admin") return "/dashboard/admin";
-  if (normalized === "vendor") return "/dashboard/vendor";
-  return "/dashboard/customer";
-}
+export const getRoleDashboardPath = getDashboardPathByRole;

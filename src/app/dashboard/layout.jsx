@@ -38,6 +38,7 @@ const ROLE_LINKS = {
         { href: "/dashboard/admin", label: "Overview", icon: LayoutDashboard },
         { href: "/dashboard/admin/users", label: "Manage Users", icon: Users },
         { href: "/dashboard/admin/menu", label: "Manage Menu Items", icon: CheckSquare },
+        { href: "/dashboard/admin/add-item", label: "Add Menu Item", icon: PlusCircle },
         { href: "/dashboard/admin/transactions", label: "Transactions", icon: Receipt },
         { href: "/profile", label: "Profile Settings", icon: UserCog },
     ],
@@ -107,9 +108,7 @@ export default function DashboardLayout({ children }) {
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
             <div className="mb-4 flex items-center justify-between rounded-2xl border border-orange-100 bg-white px-4 py-3 lg:hidden">
                 <div>
-                    <p className="text-sm font-bold text-stone-900">
-                        {user.name || "Dashboard"}
-                    </p>
+                    <p className="text-sm font-bold text-stone-900">{user.name || "Dashboard"}</p>
                     <p className="text-xs capitalize text-orange-600">{role} Panel</p>
                 </div>
                 <button
@@ -123,10 +122,7 @@ export default function DashboardLayout({ children }) {
             </div>
 
             <div className="flex flex-col gap-6 lg:flex-row">
-                <aside
-                    className={`w-full shrink-0 lg:block lg:w-64 ${sidebarOpen ? "block" : "hidden"
-                        }`}
-                >
+                <aside className={`w-full shrink-0 lg:block lg:w-64 ${sidebarOpen ? "block" : "hidden"}`}>
                     <div className="sticky top-24 space-y-5 rounded-2xl border border-orange-100 bg-white p-4 shadow-sm">
                         <div className="flex items-center gap-3 border-b border-stone-100 pb-4">
                             {user.image ? (
@@ -154,7 +150,6 @@ export default function DashboardLayout({ children }) {
                             {links.map((item) => {
                                 const Icon = item.icon;
                                 const isActive = pathname === item.href;
-
                                 return (
                                     <Link
                                         key={item.href}

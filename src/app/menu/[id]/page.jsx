@@ -1,73 +1,106 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import {
-    ArrowLeft,
-    MapPin,
-    Store,
-    Calendar,
-    ShoppingBag,
-    AlertCircle,
-    CheckCircle2,
-} from "lucide-react";
-import { apiFetch } from "@/lib/api";
-import { getAuthUser } from "@/lib/auth";
+import { ArrowLeft, Calendar, CheckCircle2, Flame, MapPin, ShoppingBag, Store } from "lucide-react";
+import { getAuthToken, getAuthUser } from "@/lib/auth";
+import { getPizzaSizeOptions, getUnitPriceForSize } from "@/lib/pizzaPricing";
 
-function MenuItemDetailsContent() {
+const FALLBACK_PIZZA_IMG =
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+            <rect width="800" height="600" fill="#451a03"/>
+            <circle cx="400" cy="300" r="175" fill="#f59e0b" fill-opacity="0.3"/>
+            <text x="400" y="295" text-anchor="middle" fill="#fff7ed" font-size="48" font-family="Arial, sans-serif" font-weight="700">PizzaHub</text>
+            <text x="400" y="345" text-anchor="middle" fill="#fde68a" font-size="24" font-family="Arial, sans-serif">Wood-Fired Pizza</text>
+        </svg>`
+    );
+
+function getItemImage(item) {
+    if (Array.isArray(item?.images) && item.images[0]) return item.images[0];
+    return item?.image || item?.imageUrl || item?.thumbnail || FALLBACK_PIZZA_IMG;
+}
+
+function getTodayDateString() {
+    return new Date().toISOString().split("T")[0];
+}
+
+export default function MenuItemDetailsPage() {
     const params = useParams();
     const router = useRouter();
-    const routeItemId = params?.id;
+    const itemId = params?.id;
+    const redirectTimerRef = useRef(null);
 
+    const [currentUser, setCurrentUser] = useState(null);
+    const [authChecked, setAuthChecked] = useState(false);
     const [item, setItem] = useState(null);
-    const [selectedImageIdx, setSelectedImageIdx] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-
-    const [user, setUser] = useState(null);
+    const [isDuplicateConflict, setIsDuplicateConflict] = useState(false);
+    const [selectedSize, setSelectedSize] = useState("medium");
     const [quantity, setQuantity] = useState(1);
-    const [deliveryDate, setDeliveryDate] = useState("");
+    const [deliveryDate, setDeliveryDate] = useState(getTodayDateString());
     const [deliveryAddress, setDeliveryAddress] = useState("");
     const [message, setMessage] = useState("");
     const [submitting, setSubmitting] = useState(false);
-    const [orderError, setOrderError] = useState("");
-    const [orderSuccess, setOrderSuccess] = useState("");
+    const [feedback, setFeedback] = useState("");
 
     useEffect(() => {
-        function syncUser() {
-            setUser(getAuthUser());
-        }
-
-        syncUser();
-        window.addEventListener("pizzahub-auth-updated", syncUser);
-        window.addEventListener("storage", syncUser);
-
         return () => {
-            window.removeEventListener("pizzahub-auth-updated", syncUser);
-            window.removeEventListener("storage", syncUser);
+            if (redirectTimerRef.current) {
+                clearTimeout(redirectTimerRef.current);
+            }
         };
     }, []);
 
     useEffect(() => {
-        if (!routeItemId) return;
+        const user = getAuthUser();
+        setCurrentUser(user);
+        setAuthChecked(true);
+
+        if (!user) {
+            const targetPath = `/menu/${itemId || ""}`;
+            router.replace(`/login?redirect=${encodeURIComponent(targetPath)}`);
+            return;
+        }
+        if (user?.address) {
+            setDeliveryAddress((prev) => prev || String(user.address));
+        }
+    }, [itemId, router]);
+
+    useEffect(() => {
+        if (!authChecked || !currentUser || !itemId) return;
         let active = true;
 
         async function loadItem() {
             setLoading(true);
-            setError("");
             try {
-                const data = await apiFetch(`/api/menu/${routeItemId}`);
-                const resolved = data?.item || data?.menuItem || data;
-                if (active) {
-                    setItem(resolved || null);
-                    setSelectedImageIdx(0);
+                const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000").replace(
+                    /\/+$/,
+                    ""
+                );
+                const token = getAuthToken();
+                const res = await fetch(`${apiBase}/api/menu/${itemId}`, {
+                    cache: "no-store",
+                    credentials: "include",
+                    headers: token ? { Authorization: `Bearer ${token}` } : {},
+                });
+
+                if (!res.ok) {
+                    if (active) setError("Could not load this pizza item.");
+                    return;
                 }
-            } catch (err) {
+
+                const data = await res.json();
+                const resolved = data?.item && typeof data.item === "object" ? data.item : data;
                 if (active) {
-                    setError(err?.message || "Could not load menu item details.");
-                    setItem(null);
+                    setItem(resolved);
+                    setError("");
                 }
+            } catch {
+                if (active) setError("Menu API is currently unreachable.");
             } finally {
                 if (active) setLoading(false);
             }
@@ -77,303 +110,294 @@ function MenuItemDetailsContent() {
         return () => {
             active = false;
         };
-    }, [routeItemId]);
+    }, [authChecked, currentUser, itemId]);
 
-    const images = useMemo(() => {
-        if (!item) return [];
-        if (Array.isArray(item.images) && item.images.length > 0) {
-            return item.images.filter(Boolean);
-        }
-        const single = item.imageUrl || item.image;
-        return single ? [single] : [];
-    }, [item]);
+    const sizeOptions = useMemo(() => getPizzaSizeOptions(item), [item]);
+    const unitPrice = useMemo(() => getUnitPriceForSize(item, selectedSize), [item, selectedSize]);
+    const totalPrice = Number((unitPrice * Number(quantity || 1)).toFixed(2));
+    const role = String(currentUser?.role || "").toLowerCase();
+    const isOwnItem =
+        role === "vendor" &&
+        item &&
+        (String(item.vendorId || "") === String(currentUser?.id || currentUser?._id || "") ||
+            (currentUser?.email &&
+                String(item.vendorEmail || "").toLowerCase() ===
+                String(currentUser.email).toLowerCase()));
+    const canOrder =
+        role === "customer" &&
+        !isOwnItem &&
+        String(item?.status || "approved").toLowerCase() === "approved";
 
-    const unitPrice = Number(item?.price ?? 0);
-    const qtyNum = Math.max(1, Number(quantity || 1));
-    const totalPrice = (Number.isFinite(unitPrice) ? unitPrice : 0) * qtyNum;
-    const todayStr = new Date().toISOString().split("T")[0];
-
-    async function handlePlaceOrder(e) {
+    async function handleOrderSubmit(e) {
         e.preventDefault();
-        setOrderError("");
-        setOrderSuccess("");
-
-        if (!user) {
-            setOrderError("Please sign in as a customer to place an order.");
-            return;
-        }
-
-        const resolvedItemId = String(
-            item?._id || item?.id || routeItemId || ""
-        ).trim();
-
-        if (!resolvedItemId) {
-            setOrderError("Valid itemId is required.");
-            return;
-        }
-
-        if (!deliveryDate.trim() || !deliveryAddress.trim()) {
-            setOrderError("Delivery date and delivery address are required.");
-            return;
-        }
+        if (submitting || !canOrder) return;
 
         setSubmitting(true);
+        setFeedback("");
+        setError("");
+        setIsDuplicateConflict(false);
+
+        const token = getAuthToken();
+        const resolvedAddress = deliveryAddress.trim();
+        const resolvedDate = (deliveryDate || getTodayDateString()).trim();
+
+        if (!resolvedAddress) {
+            setError("Please enter a delivery address.");
+            setSubmitting(false);
+            return;
+        }
+
         try {
-            await apiFetch("/api/orders", {
+            const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000").replace(
+                /\/+$/,
+                ""
+            );
+            const res = await fetch(`${apiBase}/api/orders`, {
                 method: "POST",
+                credentials: "include",
+                headers: {
+                    "Content-Type": "application/json",
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
                 body: JSON.stringify({
-                    itemId: resolvedItemId,
-                    menuItemId: resolvedItemId,
-                    quantity: qtyNum,
-                    deliveryDate: deliveryDate.trim(),
-                    deliveryAddress: deliveryAddress.trim(),
+                    itemId: item?._id || item?.id || itemId,
+                    size: selectedSize,
+                    quantity: Number(quantity || 1),
+                    deliveryDate: resolvedDate,
+                    deliveryAddress: resolvedAddress,
                     message: message.trim(),
                 }),
             });
 
-            setOrderSuccess("Order placed successfully! Redirecting to My Orders...");
-            setTimeout(() => {
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                if (res.status === 409) {
+                    setIsDuplicateConflict(true);
+                }
+                setError(data?.message || `Could not place order (status ${res.status}).`);
+                return;
+            }
+
+            setFeedback(`Order placed (${selectedSize.toUpperCase()} × ${quantity}). Redirecting...`);
+            redirectTimerRef.current = setTimeout(() => {
                 router.push("/dashboard/customer/orders");
-            }, 700);
+            }, 900);
         } catch (err) {
-            setOrderError(err?.message || "Could not place your order.");
+            setError(err?.message || "Order request failed.");
         } finally {
             setSubmitting(false);
         }
     }
 
-    return (
-        <section className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
-            <div>
-                <Link
-                    href="/menu"
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-700 hover:text-orange-600"
-                >
-                    <ArrowLeft className="h-4 w-4" />
-                    <span>Back to Menu</span>
-                </Link>
-            </div>
+    if (!authChecked || !currentUser || loading) {
+        return (
+            <main className="mx-auto max-w-5xl px-4 py-12 sm:px-6">
+                <div className="h-96 animate-pulse rounded-2xl border border-orange-100 bg-white dark:border-zinc-800 dark:bg-zinc-900" />
+            </main>
+        );
+    }
 
-            {loading ? (
-                <div className="grid gap-8 lg:grid-cols-2">
-                    <div className="h-96 animate-pulse rounded-2xl border border-orange-100 bg-white" />
-                    <div className="h-96 animate-pulse rounded-2xl border border-orange-100 bg-white" />
+    if (error && !item) {
+        return (
+            <main className="mx-auto max-w-5xl px-4 py-12 sm:px-6">
+                <div className="rounded-2xl border border-dashed border-orange-200 bg-white p-10 text-center dark:border-zinc-700 dark:bg-zinc-900">
+                    <Flame className="mx-auto h-7 w-7 text-orange-600" />
+                    <p className="mt-3 text-sm text-stone-600 dark:text-zinc-300">{error}</p>
+                    <Link
+                        href="/menu"
+                        className="mt-5 inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white"
+                    >
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>Back to Menu</span>
+                    </Link>
                 </div>
-            ) : error || !item ? (
-                <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center text-sm text-red-700">
-                    {error || "Menu item not found."}
+            </main>
+        );
+    }
+
+    const title = item?.itemName || item?.name || "Signature Pizza";
+
+    return (
+        <main className="mx-auto max-w-5xl px-4 py-12 sm:px-6">
+            <Link
+                href="/menu"
+                className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-stone-700 hover:text-orange-600 dark:text-zinc-300 dark:hover:text-amber-400"
+            >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Back to Browse Menu</span>
+            </Link>
+
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+                <div className="overflow-hidden rounded-2xl border border-orange-100 bg-white lg:col-span-6 dark:border-zinc-800 dark:bg-zinc-900">
+                    <div className="h-80 w-full bg-zinc-900">
+                        <img
+                            src={getItemImage(item)}
+                            alt={title}
+                            onError={(e) => {
+                                e.currentTarget.src = FALLBACK_PIZZA_IMG;
+                            }}
+                            className="h-full w-full object-cover"
+                        />
+                    </div>
+                    <div className="p-6">
+                        <div className="flex items-start justify-between gap-3">
+                            <h1 className="text-2xl font-extrabold text-stone-900 dark:text-white">{title}</h1>
+                            <span className="rounded-xl bg-orange-50 px-3 py-1.5 text-base font-bold text-orange-700 dark:bg-amber-500/15 dark:text-amber-300">
+                                ${unitPrice.toFixed(2)}
+                            </span>
+                        </div>
+                        {item?.vendorName && (
+                            <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-stone-500 dark:text-zinc-400">
+                                <Store className="h-4 w-4 text-orange-600" />
+                                <span>{item.vendorName}</span>
+                            </p>
+                        )}
+                        <p className="mt-4 text-sm leading-relaxed text-stone-600 dark:text-zinc-300">
+                            {item?.description || "Freshly prepared wood-fired pizza."}
+                        </p>
+                    </div>
                 </div>
-            ) : (
-                <div className="grid gap-8 lg:grid-cols-12">
-                    <div className="space-y-4 lg:col-span-7">
-                        <div className="h-80 w-full overflow-hidden rounded-2xl border border-orange-100 bg-orange-50 sm:h-96">
-                            {images[selectedImageIdx] ? (
-                                <img
-                                    src={images[selectedImageIdx]}
-                                    alt={item.itemName || item.name || "Pizza"}
-                                    className="h-full w-full object-cover"
-                                />
-                            ) : (
-                                <div className="flex h-full w-full items-center justify-center text-sm text-stone-400">
-                                    No Image Available
-                                </div>
+
+                <form
+                    onSubmit={handleOrderSubmit}
+                    className="space-y-4 rounded-2xl border border-orange-100 bg-white p-6 lg:col-span-6 dark:border-zinc-800 dark:bg-zinc-900"
+                >
+                    <h2 className="text-xl font-bold text-stone-900 dark:text-white">Order Details</h2>
+
+                    {feedback && (
+                        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                            <span>{feedback}</span>
+                        </div>
+                    )}
+
+                    {error && (
+                        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+                            <p>{error}</p>
+                            {isDuplicateConflict && (
+                                <Link
+                                    href="/dashboard/customer/orders"
+                                    className="mt-2 inline-block text-xs font-bold underline"
+                                >
+                                    View your existing orders
+                                </Link>
                             )}
                         </div>
+                    )}
 
-                        {images.length > 1 && (
-                            <div className="flex flex-wrap gap-2.5">
-                                {images.map((url, idx) => (
+                    {!canOrder && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">
+                            {role === "admin"
+                                ? "Admins cannot place customer orders."
+                                : isOwnItem
+                                    ? "Vendors cannot order their own items."
+                                    : "Only approved items can be ordered by customers."}
+                        </div>
+                    )}
+
+                    <div>
+                        <p className="block text-xs font-bold tracking-wide text-stone-700 uppercase dark:text-zinc-300">
+                            Pizza Size
+                        </p>
+                        <div className="mt-1.5 grid grid-cols-3 gap-2.5">
+                            {sizeOptions.map((opt) => {
+                                const active = selectedSize === opt.key;
+                                return (
                                     <button
-                                        key={`${url}-${idx}`}
+                                        key={opt.key}
                                         type="button"
-                                        onClick={() => setSelectedImageIdx(idx)}
-                                        className={`h-16 w-20 overflow-hidden rounded-xl border-2 transition ${selectedImageIdx === idx
-                                                ? "border-orange-600"
-                                                : "border-transparent opacity-70 hover:opacity-100"
+                                        onClick={() => setSelectedSize(opt.key)}
+                                        className={`rounded-xl border px-3 py-2.5 text-left transition ${active
+                                                ? "border-orange-600 bg-orange-50 text-orange-950"
+                                                : "border-stone-200 bg-[#fffaf5] text-stone-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
                                             }`}
                                     >
-                                        <img
-                                            src={url}
-                                            alt={`${item.itemName || item.name || "Pizza"} ${idx + 1}`}
-                                            className="h-full w-full object-cover"
-                                        />
+                                        <div className="text-xs font-extrabold uppercase">{opt.key}</div>
+                                        <div className="mt-1 text-sm font-bold text-orange-600">
+                                            ${opt.price.toFixed(2)}
+                                        </div>
                                     </button>
-                                ))}
-                            </div>
-                        )}
-
-                        <div className="space-y-3 rounded-2xl border border-orange-100 bg-white p-6 shadow-sm">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-700">
-                                    {item.category || "Pizza"}
-                                </span>
-                                <span className="text-2xl font-extrabold text-stone-900">
-                                    ${unitPrice.toFixed(2)}
-                                </span>
-                            </div>
-
-                            <h1 className="text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
-                                {item.itemName || item.name || "Pizza Item"}
-                            </h1>
-
-                            <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-stone-600">
-                                <span className="flex items-center gap-1.5">
-                                    <Store className="h-4 w-4 text-orange-600" />
-                                    {item.businessName ||
-                                        item.vendorName ||
-                                        item.vendor?.businessName ||
-                                        "PizzaHub Kitchen"}
-                                </span>
-                                {item.location && (
-                                    <span className="flex items-center gap-1.5">
-                                        <MapPin className="h-4 w-4 text-orange-600" />
-                                        {item.location}
-                                    </span>
-                                )}
-                            </div>
-
-                            {item.description && (
-                                <p className="pt-2 text-sm leading-relaxed text-stone-700">
-                                    {item.description}
-                                </p>
-                            )}
+                                );
+                            })}
                         </div>
                     </div>
 
-                    <div className="lg:col-span-5">
-                        <div className="rounded-2xl border border-orange-100 bg-white p-6 shadow-sm">
-                            <h2 className="flex items-center gap-2 text-lg font-bold text-stone-900">
-                                <ShoppingBag className="h-5 w-5 text-orange-600" />
-                                <span>Order This Item</span>
-                            </h2>
-                            <p className="mt-1 text-xs text-stone-500">
-                                Provide your preferred delivery date and address. Your order will
-                                start as <strong>pending</strong> for vendor confirmation.
-                            </p>
-
-                            {!user ? (
-                                <div className="mt-5 space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                                    <p className="font-semibold">
-                                        Sign in required to place an order
-                                    </p>
-                                    <p>
-                                        Please log in with your customer account to submit an order.
-                                    </p>
-                                    <Link
-                                        href="/login"
-                                        className="inline-block rounded-xl bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700"
-                                    >
-                                        Go to Login
-                                    </Link>
-                                </div>
-                            ) : (
-                                <form onSubmit={handlePlaceOrder} className="mt-5 space-y-4">
-                                    <div>
-                                        <label className="block text-sm font-medium text-stone-700">
-                                            Quantity
-                                        </label>
-                                        <input
-                                            type="number"
-                                            min={1}
-                                            max={20}
-                                            value={quantity}
-                                            onChange={(e) =>
-                                                setQuantity(Math.max(1, Number(e.target.value) || 1))
-                                            }
-                                            className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-
-                                    <div>
-                                        <label className="flex items-center gap-1.5 text-sm font-medium text-stone-700">
-                                            <Calendar className="h-4 w-4 text-orange-600" />
-                                            <span>Delivery Date *</span>
-                                        </label>
-                                        <input
-                                            type="date"
-                                            min={todayStr}
-                                            required
-                                            value={deliveryDate}
-                                            onChange={(e) => setDeliveryDate(e.target.value)}
-                                            className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-
-                                    <div>
-                                        <label className="block text-sm font-medium text-stone-700">
-                                            Delivery Address *
-                                        </label>
-                                        <textarea
-                                            rows={2}
-                                            required
-                                            value={deliveryAddress}
-                                            onChange={(e) => setDeliveryAddress(e.target.value)}
-                                            placeholder="House / road / area / city..."
-                                            className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-
-                                    <div>
-                                        <label className="block text-sm font-medium text-stone-700">
-                                            Special Instructions (Optional)
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={message}
-                                            onChange={(e) => setMessage(e.target.value)}
-                                            placeholder="Extra chili flakes, call on arrival..."
-                                            className="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-
-                                    <div className="flex items-center justify-between rounded-xl bg-orange-50 px-4 py-2.5 text-sm font-bold text-stone-900">
-                                        <span>Estimated Total</span>
-                                        <span className="text-orange-700">
-                                            ${totalPrice.toFixed(2)}
-                                        </span>
-                                    </div>
-
-                                    {orderError && (
-                                        <div className="flex items-center gap-2 rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
-                                            <AlertCircle className="h-4 w-4 shrink-0" />
-                                            <span>{orderError}</span>
-                                        </div>
-                                    )}
-
-                                    {orderSuccess && (
-                                        <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
-                                            <CheckCircle2 className="h-4 w-4 shrink-0" />
-                                            <span>{orderSuccess}</span>
-                                        </div>
-                                    )}
-
-                                    <button
-                                        type="submit"
-                                        disabled={submitting}
-                                        className="w-full rounded-xl bg-orange-600 py-2.5 text-sm font-semibold text-white transition hover:bg-orange-700 disabled:opacity-60"
-                                    >
-                                        {submitting ? "Placing Order..." : "Confirm Order"}
-                                    </button>
-                                </form>
-                            )}
-                        </div>
+                    <div>
+                        <label className="block text-xs font-bold tracking-wide text-stone-700 uppercase dark:text-zinc-300">
+                            Quantity
+                        </label>
+                        <input
+                            type="number"
+                            min={1}
+                            max={20}
+                            required
+                            value={quantity}
+                            onChange={(e) => setQuantity(Math.max(1, Number(e.target.value || 1)))}
+                            className="mt-1.5 w-full rounded-xl border border-stone-300 bg-[#fffaf5] px-4 py-2.5 text-sm outline-none focus:border-orange-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
+                        />
                     </div>
-                </div>
-            )}
-        </section>
-    );
-}
 
-export default function MenuItemDetailsPage() {
-    return (
-        <Suspense
-            fallback={
-                <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-                    <div className="h-96 animate-pulse rounded-2xl border border-orange-100 bg-white" />
-                </div>
-            }
-        >
-            <MenuItemDetailsContent />
-        </Suspense>
+                    <div>
+                        <label className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-stone-700 uppercase dark:text-zinc-300">
+                            <Calendar className="h-3.5 w-3.5 text-orange-600" />
+                            <span>Scheduled Delivery Date</span>
+                        </label>
+                        <input
+                            type="date"
+                            required
+                            value={deliveryDate}
+                            onChange={(e) => setDeliveryDate(e.target.value)}
+                            className="mt-1.5 w-full rounded-xl border border-stone-300 bg-[#fffaf5] px-4 py-2.5 text-sm outline-none focus:border-orange-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
+                        />
+                    </div>
+
+                    <div>
+                        <label className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-stone-700 uppercase dark:text-zinc-300">
+                            <MapPin className="h-3.5 w-3.5 text-orange-600" />
+                            <span>Delivery Address</span>
+                        </label>
+                        <input
+                            type="text"
+                            required
+                            value={deliveryAddress}
+                            onChange={(e) => setDeliveryAddress(e.target.value)}
+                            placeholder="House, road, area in Dhaka..."
+                            className="mt-1.5 w-full rounded-xl border border-stone-300 bg-[#fffaf5] px-4 py-2.5 text-sm outline-none focus:border-orange-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
+                        />
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-bold tracking-wide text-stone-700 uppercase dark:text-zinc-300">
+                            Special Instructions
+                        </label>
+                        <textarea
+                            rows={3}
+                            value={message}
+                            onChange={(e) => setMessage(e.target.value)}
+                            placeholder="Extra chili flakes, crisp crust, gate code..."
+                            className="mt-1.5 w-full rounded-xl border border-stone-300 bg-[#fffaf5] px-4 py-2.5 text-sm outline-none focus:border-orange-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
+                        />
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-stone-100 pt-4 text-sm dark:border-zinc-800">
+                        <span className="font-semibold text-stone-600 dark:text-zinc-300">
+                            Estimated Total ({selectedSize.toUpperCase()})
+                        </span>
+                        <span className="text-xl font-extrabold text-orange-600">
+                            ${totalPrice.toFixed(2)}
+                        </span>
+                    </div>
+
+                    <button
+                        type="submit"
+                        disabled={submitting || !canOrder}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-orange-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-orange-700 disabled:opacity-60"
+                    >
+                        <ShoppingBag className="h-4 w-4" />
+                        <span>{submitting ? "Placing Order..." : "Place Order"}</span>
+                    </button>
+                </form>
+            </div>
+        </main>
     );
 }

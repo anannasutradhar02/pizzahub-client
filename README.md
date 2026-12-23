@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PizzaHub
 
-## Getting Started
+PizzaHub is a full-stack wood-fired pizza ordering and multi-role kitchen management platform designed for **Customers**, **Vendors**, and **Admins**. Customers can browse approved pizzas, place orders with scheduled delivery windows, and track order status; vendors can manage kitchen menus and Stripe-powered subscription plans; admins can moderate listings, users, and transactions.
 
-First, run the development server:
+## Live & Repository Links
+
+- **Live Website:** https://your-pizzahub-live-url.vercel.app
+- **Client Repository:** https://github.com/anannasutradhar02/pizzahub-client
+- **Server Repository:** https://github.com/anannasutradhar02/pizzahub-server
+
+## Important Features
+
+- **Role-Based Access Control:** Dedicated workspaces and route guards for `customer`, `vendor`, and `admin` roles using JWT and session verification.
+- **Menu & Order Management:** Browse approved pizzas, view item details, place orders, track active/completed deliveries, and inspect customer spend totals.
+- **Vendor Kitchen & Billing:** Create and manage menu items, switch between Free and Premium plans, and complete checkout flows with Stripe.
+- **Admin Moderation:** Review pending menu items, update user roles or block status, and monitor stats and transaction summaries.
+- **Responsive UI:** Dark/light theme support, interactive card and button hover transitions, and mobile-friendly layouts.
+
+## Technology Stack & npm Packages
+
+- **Frontend:** Next.js (App Router), React, Tailwind CSS, `lucide-react`
+- **Backend:** Node.js, Express, MongoDB (`mongodb`), `jsonwebtoken`, `stripe`, `cors`, `dotenv`
+- **Auth & Hosting:** Better-Auth / JWT session handling, Vercel (client), Node/Express server deployment
+
+## Installation Steps
+
+### 1. Client
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+git clone [https://github.com/anannasutradhar02/pizzahub-client.git](https://github.com/anannasutradhar02/pizzahub-client.git)
+cd pizzahub-client
+npm install

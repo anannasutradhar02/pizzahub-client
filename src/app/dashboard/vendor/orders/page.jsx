@@ -15,16 +15,19 @@ const ORDER_STATUSES = [
     "pending",
     "confirmed",
     "preparing",
+    "out_for_delivery",
     "delivered",
     "cancelled",
 ];
+
+const TERMINAL_STATUSES = new Set(["delivered", "cancelled", "rejected"]);
 
 function getStatusStyle(status) {
     const s = String(status || "pending").toLowerCase();
     if (s === "delivered" || s === "confirmed" || s === "accepted" || s === "completed") {
         return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200";
     }
-    if (s === "preparing") {
+    if (s === "preparing" || s === "out_for_delivery") {
         return "bg-orange-50 text-orange-700 ring-1 ring-orange-200";
     }
     if (s === "cancelled" || s === "rejected") {
@@ -95,30 +98,35 @@ export default function VendorOrdersPage() {
     }, []);
 
     async function handleStatusChange(orderId, nextStatus) {
-        if (!orderId) return;
+        const id = String(orderId || "");
+        if (!id) return;
         setError("");
         setMessage("");
-        setBusyId(orderId);
+        setBusyId(id);
 
         try {
+            let res;
             try {
-                await apiFetch(`/api/orders/${orderId}/status`, {
+                res = await apiFetch(`/api/orders/${id}/status`, {
                     method: "PATCH",
                     body: JSON.stringify({ status: nextStatus }),
                 });
             } catch {
-                await apiFetch(`/api/orders/${orderId}`, {
+                res = await apiFetch(`/api/orders/${id}`, {
                     method: "PATCH",
                     body: JSON.stringify({ status: nextStatus }),
                 });
             }
 
+            const updatedOrder = res?.order;
             setOrders((prev) =>
-                prev.map((o) =>
-                    (o._id || o.id) === orderId ? { ...o, status: nextStatus } : o
-                )
+                prev.map((o) => {
+                    const currentId = String(o._id || o.id || "");
+                    if (currentId !== id) return o;
+                    return updatedOrder ? { ...o, ...updatedOrder } : { ...o, status: nextStatus };
+                })
             );
-            setMessage(`Order status updated to "${nextStatus}".`);
+            setMessage(`Order status updated to "${updatedOrder?.status || nextStatus}".`);
         } catch (err) {
             setError(err?.message || "Could not update order status.");
         } finally {
@@ -172,8 +180,10 @@ export default function VendorOrdersPage() {
                 ) : (
                     <div className="space-y-4">
                         {orders.map((order, idx) => {
-                            const id = order._id || order.id || idx;
+                            const rawId = order._id || order.id || "";
+                            const id = rawId || idx;
                             const status = String(order.status || "pending").toLowerCase();
+                            const isLocked = TERMINAL_STATUSES.has(status);
                             const itemName =
                                 order.itemName ||
                                 order.menuItem?.itemName ||
@@ -232,9 +242,9 @@ export default function VendorOrdersPage() {
                                             )}
                                         </div>
 
-                                        {order.message && (
+                                        {order.notes && (
                                             <p className="text-xs text-stone-500">
-                                                Note: {order.message}
+                                                Note: {order.notes}
                                             </p>
                                         )}
                                     </div>
@@ -245,9 +255,9 @@ export default function VendorOrdersPage() {
                                         </label>
                                         <select
                                             value={status}
-                                            disabled={busyId === (order._id || order.id)}
+                                            disabled={!rawId || isLocked || busyId === String(rawId)}
                                             onChange={(e) =>
-                                                handleStatusChange(order._id || order.id, e.target.value)
+                                                handleStatusChange(rawId, e.target.value)
                                             }
                                             className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold capitalize text-stone-800 outline-none focus:border-orange-500 disabled:opacity-50"
                                         >

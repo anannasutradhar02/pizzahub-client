@@ -12,12 +12,21 @@ import {
 import DashboardShell from "@/components/DashboardShell";
 import { apiFetch } from "@/lib/api";
 
+const PAID_STATUSES = new Set(["paid", "completed", "succeeded", "complete"]);
+const PENDING_STATUSES = new Set(["pending", "processing", "unpaid", "open"]);
+const EXCLUDED_REVENUE_STATUSES = new Set([
+    "failed",
+    "cancelled",
+    "canceled",
+    "refunded",
+]);
+
 function getTxBadge(status) {
     const s = String(status || "paid").toLowerCase();
-    if (s === "paid" || s === "completed" || s === "succeeded") {
+    if (PAID_STATUSES.has(s)) {
         return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200";
     }
-    if (s === "failed" || s === "refunded" || s === "cancelled") {
+    if (EXCLUDED_REVENUE_STATUSES.has(s)) {
         return "bg-red-50 text-red-700 ring-1 ring-red-200";
     }
     return "bg-amber-50 text-amber-800 ring-1 ring-amber-200";
@@ -35,12 +44,41 @@ function formatDate(val) {
 }
 
 function getTxAmount(tx) {
-    const val = Number(tx?.amount ?? tx?.totalAmount ?? tx?.price ?? 0);
-    return Number.isFinite(val) ? val : 0;
+    const candidates = [
+        tx?.amount,
+        tx?.totalAmount,
+        tx?.totalPrice,
+        tx?.total,
+        tx?.price,
+    ];
+    for (const raw of candidates) {
+        if (raw === undefined || raw === null || raw === "") continue;
+        const val = Number(raw);
+        if (Number.isFinite(val) && val > 0) return val;
+    }
+    if (typeof tx?.amount_total === "number" && Number.isFinite(tx.amount_total)) {
+        return tx.amount_total / 100;
+    }
+    return 0;
+}
+
+function extractTransactions(data) {
+    if (Array.isArray(data)) return data;
+    if (!data || typeof data !== "object") return [];
+    if (Array.isArray(data.transactions)) return data.transactions;
+    if (Array.isArray(data.items)) return data.items;
+    if (Array.isArray(data.payments)) return data.payments;
+    if (data.data && typeof data.data === "object") {
+        if (Array.isArray(data.data.transactions)) return data.data.transactions;
+        if (Array.isArray(data.data.items)) return data.data.items;
+        if (Array.isArray(data.data.payments)) return data.data.payments;
+    }
+    return [];
 }
 
 export default function AdminTransactionsPage() {
     const [transactions, setTransactions] = useState([]);
+    const [serverSummary, setServerSummary] = useState(null);
     const [search, setSearch] = useState("");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -52,21 +90,26 @@ export default function AdminTransactionsPage() {
             setLoading(true);
             setError("");
             try {
-                const data = await apiFetch("/api/admin/transactions").catch(() =>
-                    apiFetch("/api/transactions")
-                );
-                const list = Array.isArray(data?.transactions)
-                    ? data.transactions
-                    : Array.isArray(data?.items)
-                        ? data.items
-                        : Array.isArray(data)
-                            ? data
-                            : [];
-                if (active) setTransactions(list);
+                let data;
+                try {
+                    data = await apiFetch("/api/admin/transactions");
+                } catch {
+                    data = await apiFetch("/api/transactions");
+                }
+                const list = extractTransactions(data);
+                if (active) {
+                    setTransactions(list);
+                    setServerSummary(
+                        data?.summary && typeof data.summary === "object"
+                            ? data.summary
+                            : null
+                    );
+                }
             } catch (err) {
                 if (active) {
                     setError(err?.message || "Could not load transactions.");
                     setTransactions([]);
+                    setServerSummary(null);
                 }
             } finally {
                 if (active) setLoading(false);
@@ -84,10 +127,20 @@ export default function AdminTransactionsPage() {
         if (!q) return transactions;
         return transactions.filter((tx) => {
             const id = String(
-                tx?._id || tx?.id || tx?.transactionId || ""
+                tx?._id ||
+                tx?.id ||
+                tx?.transactionId ||
+                tx?.stripeSessionId ||
+                tx?.sessionId ||
+                ""
             ).toLowerCase();
             const user = String(
-                tx?.userName || tx?.userEmail || tx?.vendorName || tx?.email || ""
+                tx?.userName ||
+                tx?.vendorName ||
+                tx?.userEmail ||
+                tx?.vendorEmail ||
+                tx?.email ||
+                ""
             ).toLowerCase();
             const plan = String(
                 tx?.plan || tx?.subscriptionPlan || tx?.type || ""
@@ -102,27 +155,38 @@ export default function AdminTransactionsPage() {
         let pendingCount = 0;
 
         transactions.forEach((tx) => {
-            const st = String(tx?.status || "paid").toLowerCase();
+            const st = String(
+                tx?.status || tx?.paymentStatus || tx?.payment_status || "paid"
+            ).toLowerCase();
             const amt = getTxAmount(tx);
 
-            if (st !== "failed" && st !== "cancelled" && st !== "refunded") {
+            if (PAID_STATUSES.has(st)) {
                 totalAmount += amt;
-            }
-
-            if (st === "paid" || st === "completed" || st === "succeeded") {
                 paidCount += 1;
-            } else if (st === "pending") {
+            } else if (PENDING_STATUSES.has(st)) {
                 pendingCount += 1;
             }
         });
 
         return {
-            totalAmount,
-            count: transactions.length,
-            paidCount,
-            pendingCount,
+            totalAmount:
+                typeof serverSummary?.revenue === "number"
+                    ? serverSummary.revenue
+                    : totalAmount,
+            count:
+                typeof serverSummary?.totalTransactions === "number"
+                    ? serverSummary.totalTransactions
+                    : transactions.length,
+            paidCount:
+                typeof serverSummary?.paidTransactions === "number"
+                    ? serverSummary.paidTransactions
+                    : paidCount,
+            pendingCount:
+                typeof serverSummary?.pendingTransactions === "number"
+                    ? serverSummary.pendingTransactions
+                    : pendingCount,
         };
-    }, [transactions]);
+    }, [transactions, serverSummary]);
 
     return (
         <DashboardShell requiredRole="admin">
@@ -226,21 +290,37 @@ export default function AdminTransactionsPage() {
                             </thead>
                             <tbody className="divide-y divide-stone-100">
                                 {filteredTransactions.map((tx, idx) => {
-                                    const id = tx._id || tx.id || tx.transactionId || idx;
-                                    const refStr = String(tx._id || tx.id || tx.transactionId || idx);
+                                    const id =
+                                        tx?._id ||
+                                        tx?.id ||
+                                        tx?.transactionId ||
+                                        tx?.stripeSessionId ||
+                                        tx?.sessionId ||
+                                        idx;
+                                    const rowKey = `${String(id)}-${idx}`;
+                                    const refStr = String(id);
                                     const userLabel =
-                                        tx.userName ||
-                                        tx.vendorName ||
-                                        tx.userEmail ||
-                                        tx.email ||
+                                        tx?.userName ||
+                                        tx?.vendorName ||
+                                        tx?.userEmail ||
+                                        tx?.vendorEmail ||
+                                        tx?.email ||
                                         "User";
                                     const planLabel =
-                                        tx.plan || tx.subscriptionPlan || tx.type || "Subscription";
-                                    const status = String(tx.status || "paid").toLowerCase();
+                                        tx?.plan ||
+                                        tx?.subscriptionPlan ||
+                                        tx?.type ||
+                                        "Subscription";
+                                    const status = String(
+                                        tx?.status ||
+                                        tx?.paymentStatus ||
+                                        tx?.payment_status ||
+                                        "paid"
+                                    ).toLowerCase();
                                     const amount = getTxAmount(tx);
 
                                     return (
-                                        <tr key={id} className="hover:bg-stone-50/70">
+                                        <tr key={rowKey} className="hover:bg-stone-50/70">
                                             <td className="px-4 py-3.5 font-mono text-xs text-stone-600">
                                                 #{refStr.slice(-8)}
                                             </td>
@@ -251,7 +331,7 @@ export default function AdminTransactionsPage() {
                                                 {planLabel}
                                             </td>
                                             <td className="px-4 py-3.5 text-xs text-stone-500">
-                                                {formatDate(tx.createdAt || tx.date)}
+                                                {formatDate(tx?.createdAt || tx?.date || tx?.paidAt)}
                                             </td>
                                             <td className="px-4 py-3.5">
                                                 <span

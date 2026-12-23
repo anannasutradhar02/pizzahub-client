@@ -45,22 +45,22 @@ export default function Footer() {
                         </h3>
                         <ul className="mt-3 space-y-2 text-sm">
                             <li>
-                                <Link href="/" className="hover:text-orange-400">
+                                <Link href="/" className="transition hover:text-orange-400">
                                     Home
                                 </Link>
                             </li>
                             <li>
-                                <Link href="/menu" className="hover:text-orange-400">
+                                <Link href="/menu" className="transition hover:text-orange-400">
                                     Browse Menu
                                 </Link>
                             </li>
                             <li>
-                                <Link href="/login" className="hover:text-orange-400">
+                                <Link href="/login" className="transition hover:text-orange-400">
                                     Sign In
                                 </Link>
                             </li>
                             <li>
-                                <Link href="/register" className="hover:text-orange-400">
+                                <Link href="/register" className="transition hover:text-orange-400">
                                     Sign Up
                                 </Link>
                             </li>
@@ -78,11 +78,21 @@ export default function Footer() {
                             </li>
                             <li className="flex items-center gap-2">
                                 <Phone className="h-4 w-4 shrink-0 text-orange-500" />
-                                <span>+880 1700-000000</span>
+                                <a
+                                    href="tel:+8801700000000"
+                                    className="transition hover:text-orange-400"
+                                >
+                                    +880 1700-000000
+                                </a>
                             </li>
                             <li className="flex items-center gap-2">
                                 <Mail className="h-4 w-4 shrink-0 text-orange-500" />
-                                <span>support@pizzahub.app</span>
+                                <a
+                                    href="mailto:support@pizzahub.app"
+                                    className="transition hover:text-orange-400"
+                                >
+                                    support@pizzahub.app
+                                </a>
                             </li>
                         </ul>
                     </div>
@@ -98,7 +108,7 @@ export default function Footer() {
                             <a
                                 href="https://x.com"
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noreferrer noopener"
                                 aria-label="PizzaHub on X"
                                 className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-200 transition hover:border-orange-500 hover:text-orange-400"
                             >

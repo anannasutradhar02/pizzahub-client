@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
     PlusCircle,
     AlertCircle,
     CheckCircle2,
-    Crown,
     ArrowLeft,
     Link2,
+    Crown,
+    BadgeCheck,
 } from "lucide-react";
 import DashboardShell from "@/components/DashboardShell";
 import ImgbbUploader from "@/components/ImgbbUploader";
@@ -17,20 +18,18 @@ import { apiFetch } from "@/lib/api";
 import { getAuthUser } from "@/lib/auth";
 
 const CATEGORIES = [
-    "Classic Pizza",
-    "Wood-Fired",
-    "Spicy & Meat",
-    "Veggie & Cheese",
-    "Specialty",
+    "Classic Pizzas",
+    "Vegetarian Pizzas",
+    "Meat Lovers",
+    "Specialty / Gourmet Pizzas",
+    "Sides & Appetizers",
+    "Beverages & Desserts",
 ];
-
-const MAX_FREE_ITEMS = 5;
 
 export default function VendorAddItemPage() {
     const router = useRouter();
+    const redirectTimerRef = useRef(null);
     const [user, setUser] = useState(null);
-    const [currentCount, setCurrentCount] = useState(0);
-    const [loadingCount, setLoadingCount] = useState(true);
 
     const [itemName, setItemName] = useState("");
     const [category, setCategory] = useState(CATEGORIES[0]);
@@ -42,7 +41,17 @@ export default function VendorAddItemPage() {
 
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+    const [isAuthError, setIsAuthError] = useState(false);
+    const [isPlanLimitError, setIsPlanLimitError] = useState(false);
     const [success, setSuccess] = useState("");
+
+    useEffect(() => {
+        return () => {
+            if (redirectTimerRef.current) {
+                clearTimeout(redirectTimerRef.current);
+            }
+        };
+    }, []);
 
     useEffect(() => {
         function syncUser() {
@@ -63,40 +72,10 @@ export default function VendorAddItemPage() {
         };
     }, []);
 
-    useEffect(() => {
-        let active = true;
-
-        async function fetchMyMenuCount() {
-            setLoadingCount(true);
-            try {
-                const res = await apiFetch("/api/menu/my");
-                const list = Array.isArray(res?.items)
-                    ? res.items
-                    : Array.isArray(res?.menuItems)
-                        ? res.menuItems
-                        : Array.isArray(res)
-                            ? res
-                            : [];
-                if (active) setCurrentCount(list.length);
-            } catch {
-                if (active) setCurrentCount(0);
-            } finally {
-                if (active) setLoadingCount(false);
-            }
-        }
-
-        fetchMyMenuCount();
-        return () => {
-            active = false;
-        };
-    }, []);
-
-    const plan = String(
+    const currentPlan = String(
         user?.subscriptionTier || user?.subscriptionPlan || user?.plan || "free"
     ).toLowerCase();
-    const isPremium = plan === "premium";
-    const limitReached =
-        !loadingCount && !isPremium && currentCount >= MAX_FREE_ITEMS;
+    const isPremium = currentPlan === "premium";
 
     function handleImagesChange(nextImages) {
         const cleaned = Array.isArray(nextImages)
@@ -107,19 +86,23 @@ export default function VendorAddItemPage() {
 
     async function handleSubmit(e) {
         e.preventDefault();
+        if (submitting) return;
+
         setError("");
+        setIsAuthError(false);
+        setIsPlanLimitError(false);
         setSuccess("");
 
-        if (limitReached) {
-            setError(
-                `Free plan allows up to ${MAX_FREE_ITEMS} menu items. Upgrade to Premium to add more.`
-            );
-            return;
-        }
-
         const numericPrice = Number(price);
-        if (!itemName.trim() || Number.isNaN(numericPrice) || numericPrice <= 0) {
-            setError("Please enter a valid item name and a price greater than 0.");
+        if (
+            !itemName.trim() ||
+            !description.trim() ||
+            Number.isNaN(numericPrice) ||
+            numericPrice <= 0
+        ) {
+            setError(
+                "Please enter a valid item name, description, and a price greater than 0."
+            );
             return;
         }
 
@@ -127,10 +110,16 @@ export default function VendorAddItemPage() {
         const finalImages =
             images.length > 0 ? images : manualUrl ? [manualUrl] : [];
 
+        if (finalImages.length === 0) {
+            setError("Please upload at least one pizza image via ImgBB or provide a URL.");
+            return;
+        }
+
         setSubmitting(true);
         try {
             await apiFetch("/api/menu", {
                 method: "POST",
+                clearOnUnauthorized: false,
                 body: JSON.stringify({
                     itemName: itemName.trim(),
                     category,
@@ -143,11 +132,28 @@ export default function VendorAddItemPage() {
             });
 
             setSuccess("Menu item submitted! Awaiting admin approval.");
-            setTimeout(() => {
+            redirectTimerRef.current = setTimeout(() => {
                 router.push("/dashboard/vendor/menu");
             }, 650);
         } catch (err) {
-            setError(err?.message || "Could not add menu item.");
+            const msg = err?.message || "Could not add menu item.";
+            if (
+                err?.status === 401 ||
+                /invalid or expired token|unauthorized|jwt/i.test(msg)
+            ) {
+                setIsAuthError(true);
+                setError(
+                    "Your login session has expired or is invalid. Please log in again and retry."
+                );
+            } else if (
+                err?.status === 403 &&
+                /free plan|limit|upgrade to premium/i.test(msg)
+            ) {
+                setIsPlanLimitError(true);
+                setError(msg);
+            } else {
+                setError(msg);
+            }
         } finally {
             setSubmitting(false);
         }
@@ -168,34 +174,44 @@ export default function VendorAddItemPage() {
                         </p>
                     </div>
 
-                    <Link
-                        href="/dashboard/vendor/menu"
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-                    >
-                        <ArrowLeft className="h-3.5 w-3.5" />
-                        <span>Back to My Menu</span>
-                    </Link>
+                    <div className="flex items-center gap-2">
+                        {isPremium ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">
+                                <BadgeCheck className="h-4 w-4 text-amber-600" />
+                                <span>Premium Vendor</span>
+                            </span>
+                        ) : (
+                            <Link
+                                href="/dashboard/vendor/billing"
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-stone-950 hover:bg-amber-400"
+                            >
+                                <Crown className="h-3.5 w-3.5" />
+                                <span>Free Plan (Max 3) — Upgrade</span>
+                            </Link>
+                        )}
+
+                        <Link
+                            href="/dashboard/vendor/menu"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                        >
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                            <span>Back to My Menu</span>
+                        </Link>
+                    </div>
                 </div>
 
-                {limitReached && (
-                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
-                        <div className="flex items-start gap-3">
-                            <Crown className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-                            <div>
-                                <p className="font-bold">
-                                    Free plan item limit reached ({currentCount}/{MAX_FREE_ITEMS})
-                                </p>
-                                <p className="mt-0.5 text-xs text-amber-800">
-                                    Upgrade to the Premium subscription plan to add unlimited pizza
-                                    items.
-                                </p>
-                            </div>
-                        </div>
+                {!isPremium && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950">
+                        <span>
+                            Free plan allows up to <strong>3 active menu items</strong>. Upgrade
+                            to Premium for unlimited items, a Premium badge, and homepage
+                            featured placement.
+                        </span>
                         <Link
                             href="/dashboard/vendor/billing"
-                            className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+                            className="rounded-lg bg-orange-600 px-3 py-1.5 font-semibold text-white hover:bg-orange-700"
                         >
-                            Upgrade Plan
+                            Upgrade to Premium
                         </Link>
                     </div>
                 )}
@@ -256,10 +272,11 @@ export default function VendorAddItemPage() {
 
                         <div>
                             <label className="block text-sm font-medium text-stone-700">
-                                Kitchen / Delivery Area
+                                Kitchen / Delivery Area *
                             </label>
                             <input
                                 type="text"
+                                required
                                 value={location}
                                 onChange={(e) => setLocation(e.target.value)}
                                 placeholder="e.g., Dhanmondi, Dhaka"
@@ -272,7 +289,7 @@ export default function VendorAddItemPage() {
                         images={images}
                         onChange={handleImagesChange}
                         maxFiles={5}
-                        label="Pizza Images (Upload from Computer)"
+                        label="Pizza Images (Upload from Computer via ImgBB)"
                     />
 
                     <div>
@@ -291,10 +308,11 @@ export default function VendorAddItemPage() {
 
                     <div>
                         <label className="block text-sm font-medium text-stone-700">
-                            Description &amp; Toppings
+                            Description &amp; Toppings *
                         </label>
                         <textarea
                             rows={3}
+                            required
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
                             placeholder="Hand-stretched sourdough crust, house tomato sauce, fresh mozzarella, and toppings..."
@@ -303,9 +321,27 @@ export default function VendorAddItemPage() {
                     </div>
 
                     {error && (
-                        <div className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
-                            <AlertCircle className="h-4 w-4 shrink-0" />
-                            <span>{error}</span>
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+                            <div className="flex items-center gap-2">
+                                <AlertCircle className="h-4 w-4 shrink-0" />
+                                <span>{error}</span>
+                            </div>
+                            {isAuthError && (
+                                <Link
+                                    href="/login"
+                                    className="rounded-lg bg-red-700 px-3 py-1.5 text-white hover:bg-red-800"
+                                >
+                                    Login Again
+                                </Link>
+                            )}
+                            {isPlanLimitError && (
+                                <Link
+                                    href="/dashboard/vendor/billing"
+                                    className="rounded-lg bg-orange-600 px-3 py-1.5 text-white hover:bg-orange-700"
+                                >
+                                    Upgrade to Premium
+                                </Link>
+                            )}
                         </div>
                     )}
 
@@ -318,7 +354,7 @@ export default function VendorAddItemPage() {
 
                     <button
                         type="submit"
-                        disabled={submitting || limitReached}
+                        disabled={submitting}
                         className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <PlusCircle className="h-4 w-4" />

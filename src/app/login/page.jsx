@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
 import { setAuthSession } from "@/lib/auth";
 
@@ -11,11 +11,20 @@ function getRoleDashboardPath(role) {
     if (r === "admin") return "/dashboard/admin";
     if (r === "vendor") return "/dashboard/vendor";
     if (r === "customer") return "/dashboard/customer";
-    return "/dashboard";
+    return "/menu";
 }
 
-export default function LoginPage() {
+function getSafeNextPath(nextParam) {
+    if (!nextParam || typeof nextParam !== "string") return "";
+    if (!nextParam.startsWith("/") || nextParam.startsWith("//")) return "";
+    return nextParam;
+}
+
+function LoginContent() {
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const nextPath = getSafeNextPath(searchParams.get("next"));
+
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [loading, setLoading] = useState(false);
@@ -23,12 +32,14 @@ export default function LoginPage() {
 
     async function handleSubmit(e) {
         e.preventDefault();
+        if (loading) return;
         setError("");
         setLoading(true);
 
         try {
-            const apiBase =
-                process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+            const apiBase = (
+                process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
+            ).replace(/\/+$/, "");
 
             const res = await fetch(`${apiBase}/api/auth/sign-in/email`, {
                 method: "POST",
@@ -40,7 +51,12 @@ export default function LoginPage() {
             const data = await res.json().catch(() => ({}));
 
             if (!res.ok) {
-                setError(data?.message || "Invalid email or password");
+                const msg = data?.message || "Invalid email or password";
+                setError(
+                    res.status === 403
+                        ? `${msg} If your account is blocked, contact support.`
+                        : msg
+                );
                 setLoading(false);
                 return;
             }
@@ -69,6 +85,15 @@ export default function LoginPage() {
                 }
             }
 
+            if (
+                resolvedUser?.isBlocked === true ||
+                String(resolvedUser?.status || "").toLowerCase() === "blocked"
+            ) {
+                setError("Your account has been blocked. Please contact support.");
+                setLoading(false);
+                return;
+            }
+
             if (!resolvedUser && email.trim()) {
                 resolvedUser = { email: email.trim() };
             }
@@ -88,7 +113,8 @@ export default function LoginPage() {
                 window.dispatchEvent(new Event("pizzahub-auth-updated"));
             }
 
-            const targetPath = getRoleDashboardPath(resolvedUser?.role);
+            const rolePath = getRoleDashboardPath(resolvedUser?.role);
+            const targetPath = nextPath || rolePath;
             router.push(targetPath);
             router.refresh();
         } catch {
@@ -170,5 +196,19 @@ export default function LoginPage() {
                 </p>
             </div>
         </div>
+    );
+}
+
+export default function LoginPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="flex min-h-screen items-center justify-center bg-gray-100 px-4">
+                    <div className="h-80 w-full max-w-md animate-pulse rounded-2xl bg-white shadow-md" />
+                </div>
+            }
+        >
+            <LoginContent />
+        </Suspense>
     );
 }

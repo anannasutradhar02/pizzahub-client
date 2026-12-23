@@ -6,11 +6,26 @@ import { useRouter } from "next/navigation";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
 import { setAuthSession } from "@/lib/auth";
 
+function validatePassword(pwd) {
+    if (pwd.length < 6) return "Password must be at least 6 characters.";
+    if (!/[A-Z]/.test(pwd)) return "Password must include at least one uppercase letter.";
+    if (!/[a-z]/.test(pwd)) return "Password must include at least one lowercase letter.";
+    return "";
+}
+
+function getRoleDashboardPath(role) {
+    const r = String(role || "").toLowerCase();
+    if (r === "admin") return "/dashboard/admin";
+    if (r === "vendor") return "/dashboard/vendor";
+    return "/dashboard/customer";
+}
+
 export default function RegisterPage() {
     const router = useRouter();
     const [name, setName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
+    const [profileImage, setProfileImage] = useState("");
     const [role, setRole] = useState("customer");
     const [businessName, setBusinessName] = useState("");
     const [loading, setLoading] = useState(false);
@@ -18,19 +33,32 @@ export default function RegisterPage() {
 
     async function handleSubmit(e) {
         e.preventDefault();
+        if (loading) return;
         setError("");
+
+        const pwdError = validatePassword(password);
+        if (pwdError) {
+            setError(pwdError);
+            return;
+        }
+
         setLoading(true);
 
         try {
-            const apiBase =
-                process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+            const apiBase = (
+                process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
+            ).replace(/\/+$/, "");
+
+            const safeRole = role === "vendor" ? "vendor" : "customer";
+            const cleanImage = profileImage.trim();
 
             const payload = {
                 name: name.trim(),
                 email: email.trim(),
                 password,
-                role,
-                ...(role === "vendor" && businessName.trim()
+                role: safeRole,
+                ...(cleanImage ? { image: cleanImage, avatar: cleanImage } : {}),
+                ...(safeRole === "vendor" && businessName.trim()
                     ? { businessName: businessName.trim() }
                     : {}),
             };
@@ -60,8 +88,14 @@ export default function RegisterPage() {
             const resolvedUser = returnedUser
                 ? {
                     ...returnedUser,
-                    role: returnedUser.role || role,
-                    ...(role === "vendor" && businessName.trim()
+                    role: returnedUser.role || safeRole,
+                    ...(cleanImage
+                        ? {
+                            image: returnedUser.image || cleanImage,
+                            avatar: returnedUser.avatar || cleanImage,
+                        }
+                        : {}),
+                    ...(safeRole === "vendor" && businessName.trim()
                         ? {
                             businessName:
                                 returnedUser.businessName || businessName.trim(),
@@ -71,8 +105,9 @@ export default function RegisterPage() {
                 : {
                     name: name.trim(),
                     email: email.trim(),
-                    role,
-                    ...(role === "vendor" && businessName.trim()
+                    role: safeRole,
+                    ...(cleanImage ? { image: cleanImage, avatar: cleanImage } : {}),
+                    ...(safeRole === "vendor" && businessName.trim()
                         ? { businessName: businessName.trim() }
                         : {}),
                 };
@@ -98,14 +133,8 @@ export default function RegisterPage() {
                 window.dispatchEvent(new Event("pizzahub-auth-updated"));
             }
 
-            const finalRole = String(resolvedUser?.role || role).toLowerCase();
-            if (finalRole === "vendor") {
-                router.replace("/dashboard/vendor");
-            } else if (finalRole === "customer") {
-                router.replace("/dashboard/customer");
-            } else {
-                router.replace("/dashboard");
-            }
+            const finalRole = String(resolvedUser?.role || safeRole).toLowerCase();
+            router.replace(getRoleDashboardPath(finalRole));
             router.refresh();
         } catch {
             setError("Something went wrong. Please try again.");
@@ -206,15 +235,28 @@ export default function RegisterPage() {
 
                     <div>
                         <label className="mb-1 block text-sm font-medium text-gray-700">
+                            Profile Image URL (Optional)
+                        </label>
+                        <input
+                            type="url"
+                            value={profileImage}
+                            onChange={(e) => setProfileImage(e.target.value)}
+                            placeholder="https://example.com/avatar.jpg (can be skipped)"
+                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none"
+                        />
+                    </div>
+
+                    <div>
+                        <label className="mb-1 block text-sm font-medium text-gray-700">
                             Password
                         </label>
                         <input
                             type="password"
                             required
-                            minLength={8}
+                            minLength={6}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
-                            placeholder="At least 8 characters"
+                            placeholder="Min 6 chars, 1 uppercase & 1 lowercase"
                             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none"
                         />
                     </div>

@@ -1,302 +1,230 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-    UtensilsCrossed,
-    PlusCircle,
-    Trash2,
-    Power,
-    AlertCircle,
-    CheckCircle2,
-    RefreshCw,
-} from "lucide-react";
-import DashboardShell from "@/components/DashboardShell";
-import { apiFetch } from "@/lib/api";
+import { ArrowRight, Flame, Search, Store } from "lucide-react";
 
-function getApprovalBadge(status) {
-    const s = String(status || "pending").toLowerCase();
-    if (s === "approved") {
-        return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200";
-    }
-    if (s === "rejected") {
-        return "bg-red-50 text-red-700 ring-1 ring-red-200";
-    }
-    return "bg-amber-50 text-amber-800 ring-1 ring-amber-200";
+const FALLBACK_PIZZA_IMG =
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+            <rect width="800" height="600" fill="#451a03"/>
+            <circle cx="400" cy="300" r="175" fill="#f59e0b" fill-opacity="0.3"/>
+            <text x="400" y="295" text-anchor="middle" fill="#fff7ed" font-size="48" font-family="Arial, sans-serif" font-weight="700">PizzaHub</text>
+            <text x="400" y="345" text-anchor="middle" fill="#fde68a" font-size="24" font-family="Arial, sans-serif">Artisan Pizza</text>
+        </svg>`
+    );
+
+const PRIMARY_BTN_CLASS =
+    "inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-orange-700";
+
+function getItemImage(item) {
+    if (Array.isArray(item?.images) && item.images[0]) return item.images[0];
+    return item?.image || item?.imageUrl || item?.thumbnail || FALLBACK_PIZZA_IMG;
 }
 
-function getThumb(item) {
-    if (Array.isArray(item?.images) && item.images.length > 0) {
-        return item.images[0];
-    }
-    return item?.imageUrl || item?.image || "";
-}
-
-function getItemTitle(item) {
-    return item?.itemName || item?.name || "Pizza Item";
-}
-
-function formatMenuError(err) {
-    const msg = String(err?.message || "").trim();
-    if (!msg) return "Could not load your menu items.";
-    if (msg.toLowerCase() === "invalid item id") {
-        return "Could not verify your vendor menu items (server returned 'Invalid item ID'). Please sign out and sign in again, or check the /api/menu/my route.";
-    }
-    return msg;
-}
-
-export default function VendorMenuPage() {
+export default function MenuPage() {
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [search, setSearch] = useState("");
+    const [category, setCategory] = useState("all");
     const [error, setError] = useState("");
-    const [message, setMessage] = useState("");
-    const [busyId, setBusyId] = useState("");
-
-    const loadMyMenu = useCallback(async (isCancelled = () => false) => {
-        setLoading(true);
-        setError("");
-        try {
-            const res = await apiFetch("/api/menu/my");
-            const list = Array.isArray(res?.items)
-                ? res.items
-                : Array.isArray(res?.menuItems)
-                    ? res.menuItems
-                    : Array.isArray(res)
-                        ? res
-                        : [];
-            if (!isCancelled()) setItems(list);
-        } catch (err) {
-            if (!isCancelled()) {
-                setError(formatMenuError(err));
-                setItems([]);
-            }
-        } finally {
-            if (!isCancelled()) setLoading(false);
-        }
-    }, []);
 
     useEffect(() => {
-        let cancelled = false;
-        loadMyMenu(() => cancelled);
+        let active = true;
+
+        async function fetchMenu() {
+            try {
+                const apiBase =
+                    process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+                const res = await fetch(`${apiBase}/api/menu`, {
+                    cache: "no-store",
+                });
+
+                if (!res.ok) {
+                    if (active) setError("Could not load menu items.");
+                    return;
+                }
+
+                const data = await res.json();
+                const list = Array.isArray(data)
+                    ? data
+                    : Array.isArray(data?.items)
+                        ? data.items
+                        : Array.isArray(data?.menu)
+                            ? data.menu
+                            : [];
+
+                if (active) {
+                    setItems(list);
+                    setError("");
+                }
+            } catch {
+                if (active) {
+                    setError("Menu API is currently unreachable.");
+                }
+            } finally {
+                if (active) setLoading(false);
+            }
+        }
+
+        fetchMenu();
         return () => {
-            cancelled = true;
+            active = false;
         };
-    }, [loadMyMenu]);
+    }, []);
 
-    async function handleToggleActive(item) {
-        const id = item?._id || item?.id;
-        if (!id) {
-            setError("Missing item ID.");
-            return;
+    const categories = useMemo(() => {
+        const set = new Set(["all"]);
+        for (const item of items) {
+            if (item?.category) {
+                set.add(String(item.category).toLowerCase());
+            }
         }
-        const nextActive = item.isActive === false ? true : false;
-        setError("");
-        setMessage("");
-        setBusyId(String(id));
+        return Array.from(set);
+    }, [items]);
 
-        try {
-            await apiFetch(`/api/menu/${id}`, {
-                method: "PATCH",
-                body: JSON.stringify({ isActive: nextActive }),
-            });
-
-            setItems((prev) =>
-                prev.map((m) =>
-                    (m._id || m.id) === id ? { ...m, isActive: nextActive } : m
-                )
-            );
-            setMessage(`Item marked as ${nextActive ? "active" : "inactive"}.`);
-        } catch (err) {
-            setError(err?.message || "Could not update item status.");
-        } finally {
-            setBusyId("");
-        }
-    }
-
-    async function handleDeleteItem(itemId) {
-        if (!itemId) {
-            setError("Missing item ID.");
-            return;
-        }
-        setError("");
-        setMessage("");
-        setBusyId(String(itemId));
-
-        try {
-            await apiFetch(`/api/menu/${itemId}`, {
-                method: "DELETE",
-            });
-
-            setItems((prev) => prev.filter((m) => (m._id || m.id) !== itemId));
-            setMessage("Menu item deleted.");
-        } catch (err) {
-            setError(err?.message || "Could not delete menu item.");
-        } finally {
-            setBusyId("");
-        }
-    }
+    const filteredItems = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return items.filter((item) => {
+            const itemCat = String(item?.category || "all").toLowerCase();
+            const matchesCat = category === "all" || itemCat === category;
+            const title = String(item?.itemName || item?.name || "").toLowerCase();
+            const desc = String(item?.description || "").toLowerCase();
+            const matchesSearch = !q || title.includes(q) || desc.includes(q);
+            return matchesCat && matchesSearch;
+        });
+    }, [items, search, category]);
 
     return (
-        <DashboardShell requiredRole="vendor">
-            <section className="space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
-                            <UtensilsCrossed className="h-6 w-6 text-orange-600" />
-                            <span>My Menu Items</span>
-                        </h1>
-                        <p className="mt-1 text-sm text-stone-600">
-                            Manage your listings, check approval status, and toggle
-                            availability.
-                        </p>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            disabled={loading}
-                            onClick={() => loadMyMenu()}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
-                        >
-                            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-                            <span>Refresh</span>
-                        </button>
-
-                        <Link
-                            href="/dashboard/vendor/add-item"
-                            className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700"
-                        >
-                            <PlusCircle className="h-4 w-4" />
-                            <span>Add New Item</span>
-                        </Link>
-                    </div>
+        <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+            <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+                <div>
+                    <p className="text-xs font-bold tracking-wider text-orange-600 uppercase dark:text-amber-400">
+                        Approved Kitchens
+                    </p>
+                    <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-stone-900 dark:text-white">
+                        Browse Menu
+                    </h1>
+                    <p className="mt-2 text-sm text-stone-600 dark:text-zinc-300">
+                        Explore wood-fired and artisan pizzas from verified local vendors.
+                    </p>
                 </div>
 
-                {error && (
-                    <div className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
-                        <AlertCircle className="h-4 w-4 shrink-0" />
-                        <span>{error}</span>
-                    </div>
-                )}
+                <div className="relative w-full md:w-72">
+                    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                    <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Search pizzas..."
+                        className="w-full rounded-xl border border-stone-300 bg-white py-2.5 pr-4 pl-10 text-sm text-stone-900 outline-none focus:border-orange-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
+                    />
+                </div>
+            </div>
 
-                {message && (
-                    <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-                        <CheckCircle2 className="h-4 w-4 shrink-0" />
-                        <span>{message}</span>
-                    </div>
-                )}
+            {categories.length > 1 && (
+                <div className="mb-7 flex flex-wrap gap-2">
+                    {categories.map((cat) => {
+                        const active = category === cat;
+                        return (
+                            <button
+                                key={cat}
+                                type="button"
+                                onClick={() => setCategory(cat)}
+                                className={`rounded-xl px-4 py-2 text-xs font-semibold capitalize transition ${active
+                                        ? "bg-orange-600 text-white"
+                                        : "border border-stone-300 bg-white text-stone-700 hover:bg-orange-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                                    }`}
+                            >
+                                {cat}
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
 
-                {loading ? (
-                    <div className="space-y-3">
-                        {[1, 2, 3].map((n) => (
-                            <div
-                                key={n}
-                                className="h-24 animate-pulse rounded-2xl border border-orange-100 bg-white"
-                            />
-                        ))}
-                    </div>
-                ) : items.length === 0 ? (
-                    <div className="rounded-2xl border border-orange-100 bg-white p-10 text-center">
-                        <p className="text-sm font-semibold text-stone-700">
-                            No menu items found yet.
-                        </p>
-                        <Link
-                            href="/dashboard/vendor/add-item"
-                            className="mt-4 inline-block rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700"
-                        >
-                            Add Your First Pizza
-                        </Link>
-                    </div>
-                ) : (
-                    <div className="space-y-4">
-                        {items.map((item, idx) => {
-                            const itemId = item?._id || item?.id || "";
-                            const key = itemId || idx;
-                            const thumb = getThumb(item);
-                            const approval = String(item.status || "pending").toLowerCase();
-                            const isActive = item.isActive !== false;
-                            const title = getItemTitle(item);
-                            const price = Number(item.price ?? 0);
+            {loading ? (
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    {[1, 2, 3, 4, 5, 6].map((n) => (
+                        <div
+                            key={n}
+                            className="h-80 rounded-2xl border border-orange-100 bg-white dark:border-zinc-800 dark:bg-zinc-900"
+                        />
+                    ))}
+                </div>
+            ) : error ? (
+                <div className="rounded-2xl border border-dashed border-orange-200 bg-white p-10 text-center dark:border-zinc-700 dark:bg-zinc-900">
+                    <Flame className="mx-auto h-7 w-7 text-orange-600 dark:text-amber-400" />
+                    <p className="mt-3 text-sm text-stone-600 dark:text-zinc-300">{error}</p>
+                </div>
+            ) : filteredItems.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-orange-200 bg-white p-10 text-center dark:border-zinc-700 dark:bg-zinc-900">
+                    <p className="text-sm text-stone-600 dark:text-zinc-300">
+                        No matching pizzas found.
+                    </p>
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    {filteredItems.map((item, index) => {
+                        const id = item?._id || item?.id || index;
+                        const title = item?.itemName || item?.name || "Signature Pizza";
+                        return (
+                            <article
+                                key={id}
+                                className="flex h-full flex-col overflow-hidden rounded-2xl border border-orange-100 bg-white transition hover:border-orange-300 dark:border-zinc-800 dark:bg-zinc-900"
+                            >
+                                <div className="h-48 w-full shrink-0 overflow-hidden bg-zinc-900">
+                                    <img
+                                        src={getItemImage(item)}
+                                        alt={title}
+                                        onError={(e) => {
+                                            e.currentTarget.src = FALLBACK_PIZZA_IMG;
+                                        }}
+                                        className="h-full w-full object-cover"
+                                    />
+                                </div>
 
-                            return (
-                                <article
-                                    key={key}
-                                    className="flex flex-col justify-between gap-4 rounded-2xl border border-orange-100 bg-white p-4 shadow-sm sm:flex-row sm:items-center"
-                                >
-                                    <div className="flex items-center gap-4">
-                                        <div className="h-16 w-20 shrink-0 overflow-hidden rounded-xl bg-orange-50">
-                                            {thumb ? (
-                                                <img
-                                                    src={thumb}
-                                                    alt={title}
-                                                    className="h-full w-full object-cover"
-                                                />
-                                            ) : (
-                                                <div className="flex h-full w-full items-center justify-center text-[11px] text-stone-400">
-                                                    No Img
-                                                </div>
+                                <div className="flex flex-1 flex-col justify-between p-5">
+                                    <div>
+                                        <div className="flex items-start justify-between gap-2">
+                                            <h2 className="line-clamp-1 text-lg font-bold text-stone-900 dark:text-white">
+                                                {title}
+                                            </h2>
+                                            {typeof item?.price !== "undefined" && (
+                                                <span className="shrink-0 rounded-lg bg-orange-50 px-2.5 py-1 text-sm font-bold text-orange-700 dark:bg-amber-500/15 dark:text-amber-300">
+                                                    ${Number(item.price).toFixed(2)}
+                                                </span>
                                             )}
                                         </div>
 
-                                        <div className="space-y-1">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <h2 className="text-base font-bold text-stone-900">
-                                                    {title}
-                                                </h2>
-                                                <span
-                                                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${getApprovalBadge(
-                                                        approval
-                                                    )}`}
-                                                >
-                                                    {approval}
-                                                </span>
-                                                <span
-                                                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${isActive
-                                                            ? "bg-stone-100 text-stone-700"
-                                                            : "bg-stone-200 text-stone-500"
-                                                        }`}
-                                                >
-                                                    {isActive ? "Active" : "Inactive"}
-                                                </span>
-                                            </div>
-
-                                            <p className="text-xs text-stone-600">
-                                                {item.category || "Pizza"} •{" "}
-                                                <strong className="text-stone-900">
-                                                    ${Number.isNaN(price) ? "0.00" : price.toFixed(2)}
-                                                </strong>
-                                                {item.location ? ` • ${item.location}` : ""}
+                                        {item?.vendorName && (
+                                            <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-stone-500 dark:text-zinc-400">
+                                                <Store className="h-3.5 w-3.5 text-orange-600 dark:text-amber-400" />
+                                                <span>{item.vendorName}</span>
                                             </p>
-                                        </div>
+                                        )}
+
+                                        <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-stone-600 dark:text-zinc-300">
+                                            {item?.description || "Freshly baked artisan pizza."}
+                                        </p>
                                     </div>
 
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            disabled={!itemId || busyId === String(itemId)}
-                                            onClick={() => handleToggleActive(item)}
-                                            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50"
+                                    <div className="mt-5">
+                                        <Link
+                                            href={`/menu/${item?._id || item?.id || ""}`}
+                                            className={`${PRIMARY_BTN_CLASS} w-full`}
                                         >
-                                            <Power className="h-3.5 w-3.5 text-orange-600" />
-                                            <span>{isActive ? "Disable" : "Enable"}</span>
-                                        </button>
-
-                                        <button
-                                            type="button"
-                                            disabled={!itemId || busyId === String(itemId)}
-                                            onClick={() => handleDeleteItem(itemId)}
-                                            className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                            <span>Delete</span>
-                                        </button>
+                                            <span>View Details &amp; Order</span>
+                                            <ArrowRight className="h-4 w-4" />
+                                        </Link>
                                     </div>
-                                </article>
-                            );
-                        })}
-                    </div>
-                )}
-            </section>
-        </DashboardShell>
+                                </div>
+                            </article>
+                        );
+                    })}
+                </div>
+            )}
+        </main>
     );
 }
