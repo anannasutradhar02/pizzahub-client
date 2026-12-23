@@ -124,24 +124,24 @@ function LoginContent() {
     }
 
     return (
-        <div className="flex min-h-screen items-center justify-center bg-gray-100 px-4">
-            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-md">
-                <h1 className="mb-2 text-center text-2xl font-bold text-gray-900">
+        <div className="flex min-h-screen items-center justify-center bg-gray-100 px-4 dark:bg-zinc-950">
+            <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-md dark:border-zinc-800 dark:bg-zinc-900">
+                <h1 className="mb-2 text-center text-2xl font-bold text-gray-900 dark:text-white">
                     Sign In to PizzaHub
                 </h1>
-                <p className="mb-6 text-center text-sm text-gray-500">
+                <p className="mb-6 text-center text-sm text-gray-500 dark:text-zinc-400">
                     Welcome back! Please enter your details.
                 </p>
 
                 {error && (
-                    <div className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
+                    <div className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/60 dark:text-red-300">
                         {error}
                     </div>
                 )}
 
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
-                        <label className="mb-1 block text-sm font-medium text-gray-700">
+                        <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-zinc-300">
                             Email
                         </label>
                         <input
@@ -150,12 +150,12 @@ function LoginContent() {
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="you@example.com"
-                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none"
+                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-800 dark:text-white dark:placeholder-zinc-400"
                         />
                     </div>
 
                     <div>
-                        <label className="mb-1 block text-sm font-medium text-gray-700">
+                        <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-zinc-300">
                             Password
                         </label>
                         <input
@@ -164,7 +164,7 @@ function LoginContent() {
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="••••••••"
-                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none"
+                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-800 dark:text-white dark:placeholder-zinc-400"
                         />
                     </div>
 
@@ -178,18 +178,18 @@ function LoginContent() {
                 </form>
 
                 <div className="my-5 flex items-center gap-3">
-                    <div className="h-px flex-1 bg-gray-200" />
-                    <span className="text-xs text-gray-400">OR</span>
-                    <div className="h-px flex-1 bg-gray-200" />
+                    <div className="h-px flex-1 bg-gray-200 dark:bg-zinc-800" />
+                    <span className="text-xs text-gray-400 dark:text-zinc-500">OR</span>
+                    <div className="h-px flex-1 bg-gray-200 dark:bg-zinc-800" />
                 </div>
 
                 <GoogleAuthButton label="Continue with Google" />
 
-                <p className="mt-6 text-center text-sm text-gray-600">
+                <p className="mt-6 text-center text-sm text-gray-600 dark:text-zinc-400">
                     Don&apos;t have an account?{" "}
                     <Link
                         href="/register"
-                        className="font-semibold text-orange-600 hover:underline"
+                        className="font-semibold text-orange-600 hover:underline dark:text-orange-400"
                     >
                         Register
                     </Link>
@@ -203,8 +203,8 @@ export default function LoginPage() {
     return (
         <Suspense
             fallback={
-                <div className="flex min-h-screen items-center justify-center bg-gray-100 px-4">
-                    <div className="h-80 w-full max-w-md animate-pulse rounded-2xl bg-white shadow-md" />
+                <div className="flex min-h-screen items-center justify-center bg-gray-100 px-4 dark:bg-zinc-950">
+                    <div className="h-80 w-full max-w-md animate-pulse rounded-2xl bg-white shadow-md dark:bg-zinc-900" />
                 </div>
             }
         >

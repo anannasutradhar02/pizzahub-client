@@ -1,32 +1,58 @@
 # PizzaHub
 
-PizzaHub is a full-stack wood-fired pizza ordering and multi-role kitchen management platform designed for **Customers**, **Vendors**, and **Admins**. Customers can browse approved pizzas, place orders with scheduled delivery windows, and track order status; vendors can manage kitchen menus and Stripe-powered subscription plans; admins can moderate listings, users, and transactions.
+Full-stack pizza ordering and restaurant management platform built with a **Next.js** client (`pizzahub-client`) and a Node/Express backend (`pizzahub-server`), deployed on **Vercel**.
 
-## Live & Repository Links
+## Live Deployments & Repository
+- **Client (Live):** https://pizzahub-client-seven-coral.vercel.app
+- **Server (API):** https://pizzahub-server-six-weld.vercel.app
+- **GitHub Client Repo:** https://github.com/anannasutradhar02/pizzahub-client
 
-- **Live Website:** https://your-pizzahub-live-url.vercel.app
-- **Client Repository:** https://github.com/anannasutradhar02/pizzahub-client
-- **Server Repository:** https://github.com/anannasutradhar02/pizzahub-server
+## Tech Stack
+- **Frontend:** Next.js (App Router), React, Tailwind CSS, daisyUI, Lucide Icons
+- **Deployment & Version Control:** Vercel, Git & GitHub
+- **Backend Integration:** REST APIs (`apiFetch` client wrapper)
 
-## Important Features
+## Core Features
+- **Role-Based Dashboards:** Dedicated workflows for **Customer**, **Vendor**, and **Admin** roles.
+- **Order Lifecycle:** Menu browsing, order placement, payment method indicators (Cash on Delivery / Card & Stripe), and vendor status updates (`pending`, `confirmed`, `preparing`, `out_for_delivery`, `delivered`, `cancelled`).
+- **Admin Overview:** Centralized monitoring for revenue, transactions, and platform-wide orders.
+- **Dynamic Rendering & UI Polish:** Force-dynamic vendor order views (`dynamic = "force-dynamic"`), `cache: "no-store"` fetches, and Light/Dark mode support across `/login` and dashboard pages.
 
-- **Role-Based Access Control:** Dedicated workspaces and route guards for `customer`, `vendor`, and `admin` roles using JWT and session verification.
-- **Menu & Order Management:** Browse approved pizzas, view item details, place orders, track active/completed deliveries, and inspect customer spend totals.
-- **Vendor Kitchen & Billing:** Create and manage menu items, switch between Free and Premium plans, and complete checkout flows with Stripe.
-- **Admin Moderation:** Review pending menu items, update user roles or block status, and monitor stats and transaction summaries.
-- **Responsive UI:** Dark/light theme support, interactive card and button hover transitions, and mobile-friendly layouts.
+## Project Structure (Client)
+```text
+src/
+├── app/
+│   ├── dashboard/
+│   │   ├── admin/
+│   │   └── vendor/
+│   │       ├── menu/
+│   │       └── orders/
+│   ├── login/
+│   ├── orders/
+│   └── globals.css
+└── lib/
+    ├── api.js
+    └── auth.js
+```
 
-## Technology Stack & npm Packages
+## Local Setup
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Create `.env.local` in the root of `pizzahub-client`:
+   ```env
+   NEXT_PUBLIC_API_URL=[https://pizzahub-server-six-weld.vercel.app](https://pizzahub-server-six-weld.vercel.app)
+   ```
+3. Run the development server:
+   ```bash
+   npm run dev
+   ```
 
-- **Frontend:** Next.js (App Router), React, Tailwind CSS, `lucide-react`
-- **Backend:** Node.js, Express, MongoDB (`mongodb`), `jsonwebtoken`, `stripe`, `cors`, `dotenv`
-- **Auth & Hosting:** Better-Auth / JWT session handling, Vercel (client), Node/Express server deployment
+## Recent Updates
+- Removed duplicate-order `409 Conflict` blocking in `orders.routes.js` on the server side.
+- Stabilized vendor orders rendering and cache handling to prevent stale/validation issues.
+- Refined `/login`, `/orders`, vendor dashboard, and `globals.css` styling.
 
-## Installation Steps
-
-### 1. Client
-
-```bash
-git clone [https://github.com/anannasutradhar02/pizzahub-client.git](https://github.com/anannasutradhar02/pizzahub-client.git)
-cd pizzahub-client
-npm install
+## Known Issues
+- **Smoky Barbecue Pizza order visibility:** Under certain session/item combinations, orders for **Smoky Barbecue Pizza** may not surface reliably in the vendor queue; other menu items update and sync as expected.

@@ -14,6 +14,16 @@ import RoleGuard from "@/components/auth/RoleGuard";
 import { getAuthToken, getAuthUser } from "@/lib/auth";
 
 const VALID_TABS = new Set(["overview", "menu", "add", "orders", "subscription"]);
+const ACCEPTED_STATUSES = new Set([
+    "accepted",
+    "confirmed",
+    "preparing",
+    "ready",
+    "out_for_delivery",
+    "out for delivery",
+    "delivered",
+    "completed",
+]);
 
 function VendorDashboardContent() {
     const router = useRouter();
@@ -158,8 +168,8 @@ function VendorDashboardContent() {
         (o) => String(o?.status || "").toLowerCase() === "pending"
     ).length;
 
-    const acceptedOrdersCount = orders.filter(
-        (o) => String(o?.status || "").toLowerCase() === "accepted"
+    const acceptedOrdersCount = orders.filter((o) =>
+        ACCEPTED_STATUSES.has(String(o?.status || "").trim().toLowerCase())
     ).length;
 
     const headingByTab = {
