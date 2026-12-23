@@ -7,8 +7,6 @@ import { RefreshCw, ArrowLeft, PackageCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { getAuthUser } from "@/lib/auth";
 
-export const dynamic = "force-dynamic";
-
 const STATUS_BADGE = {
     pending: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
     accepted: "bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200",
