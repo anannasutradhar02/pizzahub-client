@@ -152,17 +152,51 @@ html[data-theme="dark"] body {
   }
 }
 
-/* Full dark mode coverage for pages, cards, and inputs */
+/* Full dark mode coverage for pages, cards, text, and inputs */
 :is(.dark, [data-theme="dark"]) main,
-:is(.dark, [data-theme="dark"]) section {
+:is(.dark, [data-theme="dark"]) section,
+:is(.dark, [data-theme="dark"]) aside,
+:is(.dark, [data-theme="dark"]) header,
+:is(.dark, [data-theme="dark"]) footer {
   background-color: #09090b;
   color: #f4f4f5;
+}
+
+:is(.dark, [data-theme="dark"]) h1,
+:is(.dark, [data-theme="dark"]) h2,
+:is(.dark, [data-theme="dark"]) h3,
+:is(.dark, [data-theme="dark"]) h4,
+:is(.dark, [data-theme="dark"]) h5,
+:is(.dark, [data-theme="dark"]) h6 {
+  color: #fafafa;
+}
+
+:is(.dark, [data-theme="dark"]) p,
+:is(.dark, [data-theme="dark"]) label,
+:is(.dark, [data-theme="dark"]) td,
+:is(.dark, [data-theme="dark"]) th {
+  color: #e4e4e7;
 }
 
 :is(.dark, [data-theme="dark"]) .bg-white,
 :is(.dark, [data-theme="dark"]) [class*="bg-white/"] {
   background-color: #18181b;
   color: #f4f4f5;
+}
+
+:is(.dark, [data-theme="dark"]) .text-stone-900,
+:is(.dark, [data-theme="dark"]) .text-gray-900,
+:is(.dark, [data-theme="dark"]) .text-zinc-900,
+:is(.dark, [data-theme="dark"]) .text-slate-900,
+:is(.dark, [data-theme="dark"]) .text-black {
+  color: #f4f4f5;
+}
+
+:is(.dark, [data-theme="dark"]) .text-stone-600,
+:is(.dark, [data-theme="dark"]) .text-gray-600,
+:is(.dark, [data-theme="dark"]) .text-zinc-600,
+:is(.dark, [data-theme="dark"]) .text-slate-600 {
+  color: #a1a1aa;
 }
 
 :is(.dark, [data-theme="dark"]) input,
