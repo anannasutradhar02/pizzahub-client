@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Calendar, CheckCircle2, Flame, MapPin, ShoppingBag, Store } from "lucide-react";
@@ -27,7 +27,7 @@ function getTodayDateString() {
     return new Date().toISOString().split("T")[0];
 }
 
-export default function MenuItemDetailsPage() {
+function MenuItemDetailsContent() {
     const params = useParams();
     const router = useRouter();
     const itemId = params?.id;
@@ -308,8 +308,8 @@ export default function MenuItemDetailsPage() {
                                         type="button"
                                         onClick={() => setSelectedSize(opt.key)}
                                         className={`rounded-xl border px-3 py-2.5 text-left transition ${active
-                                                ? "border-orange-600 bg-orange-50 text-orange-950"
-                                                : "border-stone-200 bg-[#fffaf5] text-stone-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
+                                            ? "border-orange-600 bg-orange-50 text-orange-950"
+                                            : "border-stone-200 bg-[#fffaf5] text-stone-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
                                             }`}
                                     >
                                         <div className="text-xs font-extrabold uppercase">{opt.key}</div>
@@ -399,5 +399,21 @@ export default function MenuItemDetailsPage() {
                 </form>
             </div>
         </main>
+    );
+}
+
+function MenuItemDetailsFallback() {
+    return (
+        <main className="mx-auto max-w-5xl px-4 py-12 sm:px-6">
+            <div className="h-96 animate-pulse rounded-2xl border border-orange-100 bg-white dark:border-zinc-800 dark:bg-zinc-900" />
+        </main>
+    );
+}
+
+export default function MenuItemDetailsPage() {
+    return (
+        <Suspense fallback={<MenuItemDetailsFallback />}>
+            <MenuItemDetailsContent />
+        </Suspense>
     );
 }
