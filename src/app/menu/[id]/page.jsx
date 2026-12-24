@@ -27,6 +27,12 @@ function getTodayDateString() {
     return new Date().toISOString().split("T")[0];
 }
 
+function clampQuantity(value) {
+    const parsed = Number.parseInt(String(value ?? ""), 10);
+    if (!Number.isFinite(parsed)) return 1;
+    return Math.min(50, Math.max(1, parsed));
+}
+
 function MenuItemDetailsContent() {
     const params = useParams();
     const router = useRouter();
@@ -41,6 +47,7 @@ function MenuItemDetailsContent() {
     const [isDuplicateConflict, setIsDuplicateConflict] = useState(false);
     const [selectedSize, setSelectedSize] = useState("medium");
     const [quantity, setQuantity] = useState(1);
+    const [quantityInput, setQuantityInput] = useState("1");
     const [deliveryDate, setDeliveryDate] = useState(getTodayDateString());
     const [deliveryAddress, setDeliveryAddress] = useState("");
     const [message, setMessage] = useState("");
@@ -114,7 +121,7 @@ function MenuItemDetailsContent() {
 
     const sizeOptions = useMemo(() => getPizzaSizeOptions(item), [item]);
     const unitPrice = useMemo(() => getUnitPriceForSize(item, selectedSize), [item, selectedSize]);
-    const totalPrice = Number((unitPrice * Number(quantity || 1)).toFixed(2));
+    const totalPrice = Number((unitPrice * clampQuantity(quantity)).toFixed(2));
     const role = String(currentUser?.role || "").toLowerCase();
     const isOwnItem =
         role === "vendor" &&
@@ -128,6 +135,12 @@ function MenuItemDetailsContent() {
         !isOwnItem &&
         String(item?.status || "approved").toLowerCase() === "approved";
 
+    function updateQuantity(nextVal) {
+        const clamped = clampQuantity(nextVal);
+        setQuantity(clamped);
+        setQuantityInput(String(clamped));
+    }
+
     async function handleOrderSubmit(e) {
         e.preventDefault();
         if (submitting || !canOrder) return;
@@ -140,6 +153,9 @@ function MenuItemDetailsContent() {
         const token = getAuthToken();
         const resolvedAddress = deliveryAddress.trim();
         const resolvedDate = (deliveryDate || getTodayDateString()).trim();
+        const finalQty = clampQuantity(quantityInput || quantity);
+        setQuantity(finalQty);
+        setQuantityInput(String(finalQty));
 
         if (!resolvedAddress) {
             setError("Please enter a delivery address.");
@@ -162,9 +178,10 @@ function MenuItemDetailsContent() {
                 body: JSON.stringify({
                     itemId: item?._id || item?.id || itemId,
                     size: selectedSize,
-                    quantity: Number(quantity || 1),
+                    quantity: finalQty,
                     deliveryDate: resolvedDate,
                     deliveryAddress: resolvedAddress,
+                    notes: message.trim(),
                     message: message.trim(),
                 }),
             });
@@ -178,7 +195,7 @@ function MenuItemDetailsContent() {
                 return;
             }
 
-            setFeedback(`Order placed (${selectedSize.toUpperCase()} × ${quantity}). Redirecting...`);
+            setFeedback(`Order placed (${selectedSize.toUpperCase()} × ${finalQty}). Redirecting...`);
             redirectTimerRef.current = setTimeout(() => {
                 router.push("/dashboard/customer/orders");
             }, 900);
@@ -323,18 +340,48 @@ function MenuItemDetailsContent() {
                     </div>
 
                     <div>
-                        <label className="block text-xs font-bold tracking-wide text-stone-700 uppercase dark:text-zinc-300">
+                        <label
+                            htmlFor="order-quantity"
+                            className="block text-xs font-bold tracking-wide text-stone-700 uppercase dark:text-zinc-300"
+                        >
                             Quantity
                         </label>
-                        <input
-                            type="number"
-                            min={1}
-                            max={20}
-                            required
-                            value={quantity}
-                            onChange={(e) => setQuantity(Math.max(1, Number(e.target.value || 1)))}
-                            className="mt-1.5 w-full rounded-xl border border-stone-300 bg-[#fffaf5] px-4 py-2.5 text-sm outline-none focus:border-orange-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
-                        />
+                        <div className="mt-1.5 flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => updateQuantity(quantity - 1)}
+                                disabled={quantity <= 1}
+                                className="h-10 w-10 rounded-xl border border-stone-300 bg-white text-base font-bold text-stone-800 transition hover:border-orange-500 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
+                            >
+                                -
+                            </button>
+                            <input
+                                id="order-quantity"
+                                type="number"
+                                min={1}
+                                max={50}
+                                required
+                                value={quantityInput}
+                                onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setQuantityInput(raw);
+                                    const parsed = Number.parseInt(raw, 10);
+                                    if (Number.isFinite(parsed) && parsed >= 1) {
+                                        setQuantity(Math.min(50, parsed));
+                                    }
+                                }}
+                                onBlur={() => updateQuantity(quantityInput)}
+                                className="w-full rounded-xl border border-stone-300 bg-[#fffaf5] px-4 py-2.5 text-center text-sm font-semibold outline-none focus:border-orange-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => updateQuantity(quantity + 1)}
+                                disabled={quantity >= 50}
+                                className="h-10 w-10 rounded-xl border border-stone-300 bg-white text-base font-bold text-stone-800 transition hover:border-orange-500 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
+                            >
+                                +
+                            </button>
+                        </div>
                     </div>
 
                     <div>
@@ -381,7 +428,7 @@ function MenuItemDetailsContent() {
 
                     <div className="flex items-center justify-between border-t border-stone-100 pt-4 text-sm dark:border-zinc-800">
                         <span className="font-semibold text-stone-600 dark:text-zinc-300">
-                            Estimated Total ({selectedSize.toUpperCase()})
+                            Estimated Total ({selectedSize.toUpperCase()} × {clampQuantity(quantity)})
                         </span>
                         <span className="text-xl font-extrabold text-orange-600">
                             ${totalPrice.toFixed(2)}
