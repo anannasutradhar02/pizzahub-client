@@ -15,7 +15,12 @@ import {
     User,
     X,
 } from "lucide-react";
-import { clearAuthSession, getAuthUser } from "@/lib/auth";
+import { clearAuthSession, getAuthUser, setAuthSession } from "@/lib/auth";
+
+function getApiBase() {
+    const raw = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    return String(raw).trim().replace(/\/+$/, "");
+}
 
 function getDashboardHref(role) {
     const normalized = String(role || "customer").toLowerCase();
@@ -61,6 +66,8 @@ export default function Navbar() {
     const [avatarFailed, setAvatarFailed] = useState(false);
 
     useEffect(() => {
+        let cancelled = false;
+
         function syncAll() {
             const nextUser = getAuthUser();
             setUser(nextUser);
@@ -71,12 +78,60 @@ export default function Navbar() {
             setIsDark(darkNow);
         }
 
+        async function syncBetterAuthSession() {
+            if (window.sessionStorage.getItem("pizzahub_logged_out") === "1") {
+                return;
+            }
+            try {
+                const apiBase = getApiBase();
+                const res = await fetch(`${apiBase}/api/auth/get-session`, {
+                    method: "GET",
+                    credentials: "include",
+                    cache: "no-store",
+                });
+                if (!res.ok) return;
+
+                const data = await res.json().catch(() => null);
+                const sessionUser = data?.user || data?.session?.user || null;
+                const sessionToken =
+                    data?.session?.token || data?.token || "";
+
+                if (!sessionUser || cancelled) return;
+
+                const urlParams = new URLSearchParams(window.location.search);
+                const pendingRole =
+                    urlParams.get("role") ||
+                    window.sessionStorage.getItem("pizzahub_pending_role") ||
+                    "";
+
+                const mergedUser = {
+                    ...sessionUser,
+                    role:
+                        sessionUser.role ||
+                        (pendingRole === "vendor" || pendingRole === "customer"
+                            ? pendingRole
+                            : "customer"),
+                };
+
+                window.sessionStorage.removeItem("pizzahub_pending_role");
+                setAuthSession({
+                    user: mergedUser,
+                    ...(sessionToken ? { token: sessionToken } : {}),
+                });
+            } catch {
+                // Ignore cross-domain/network session sync errors
+            }
+        }
+
         syncAll();
+        syncBetterAuthSession();
+
         window.addEventListener("pizzahub-auth-updated", syncAll);
         window.addEventListener("pizzahub-theme-change", syncAll);
         window.addEventListener("storage", syncAll);
 
         return () => {
+            cancelled = true;
             window.removeEventListener("pizzahub-auth-updated", syncAll);
             window.removeEventListener("pizzahub-theme-change", syncAll);
             window.removeEventListener("storage", syncAll);
@@ -125,7 +180,15 @@ export default function Navbar() {
         setIsDark(nextDark);
     }
 
-    function handleLogout() {
+    async function handleLogout() {
+        try {
+            const apiBase = getApiBase();
+            await fetch(`${apiBase}/api/auth/sign-out`, {
+                method: "POST",
+                credentials: "include",
+            }).catch(() => null);
+        } catch { }
+
         clearAuthSession();
         window.dispatchEvent(new Event("pizzahub-auth-updated"));
         setUser(null);

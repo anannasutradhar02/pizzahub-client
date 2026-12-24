@@ -15,8 +15,9 @@ export default function GoogleAuthButton({
         setError("");
 
         try {
-            const apiBase =
+            const rawApiBase =
                 process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+            const apiBase = rawApiBase.trim().replace(/\/+$/, "");
             const normalizedRole = String(role || "").toLowerCase();
 
             if (
