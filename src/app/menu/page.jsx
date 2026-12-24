@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
     Search,
@@ -9,6 +9,7 @@ import {
     UtensilsCrossed,
     ArrowRight,
     AlertCircle,
+    ArrowUpDown,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
@@ -20,6 +21,13 @@ const CATEGORIES = [
     "Specialty / Gourmet Pizzas",
     "Sides & Appetizers",
     "Beverages & Desserts",
+];
+
+const SORT_OPTIONS = [
+    { value: "featured", label: "Featured" },
+    { value: "price_asc", label: "Price: Low to High" },
+    { value: "price_desc", label: "Price: High to Low" },
+    { value: "newest", label: "Newest First" },
 ];
 
 function getItemImage(item) {
@@ -53,9 +61,18 @@ function isPubliclyAvailable(item) {
 export default function MenuPage() {
     const [items, setItems] = useState([]);
     const [search, setSearch] = useState("");
+    const [debouncedSearch, setDebouncedSearch] = useState("");
     const [selectedCategory, setSelectedCategory] = useState("All");
+    const [sortBy, setSortBy] = useState("featured");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedSearch(search.trim());
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [search]);
 
     useEffect(() => {
         let active = true;
@@ -64,7 +81,17 @@ export default function MenuPage() {
             setLoading(true);
             setError("");
             try {
-                const data = await apiFetch("/api/menu");
+                const params = new URLSearchParams();
+                params.set("limit", "50");
+                if (debouncedSearch) params.set("search", debouncedSearch);
+                if (selectedCategory !== "All") {
+                    params.set("category", selectedCategory.toLowerCase());
+                }
+                if (sortBy && sortBy !== "featured") {
+                    params.set("sort", sortBy);
+                }
+
+                const data = await apiFetch(`/api/menu?${params.toString()}`);
                 const rawList = Array.isArray(data?.items)
                     ? data.items
                     : Array.isArray(data?.menuItems)
@@ -90,33 +117,7 @@ export default function MenuPage() {
         return () => {
             active = false;
         };
-    }, []);
-
-    const filteredItems = useMemo(() => {
-        const q = search.trim().toLowerCase();
-
-        return items.filter((item) => {
-            const matchesCategory =
-                selectedCategory === "All" ||
-                String(item?.category || "").toLowerCase() ===
-                selectedCategory.toLowerCase();
-
-            if (!matchesCategory) return false;
-            if (!q) return true;
-
-            const name = String(getItemTitle(item)).toLowerCase();
-            const description = String(item?.description || "").toLowerCase();
-            const location = String(item?.location || "").toLowerCase();
-            const vendor = String(getVendorName(item)).toLowerCase();
-
-            return (
-                name.includes(q) ||
-                description.includes(q) ||
-                location.includes(q) ||
-                vendor.includes(q)
-            );
-        });
-    }, [items, search, selectedCategory]);
+    }, [debouncedSearch, selectedCategory, sortBy]);
 
     return (
         <section className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6">
@@ -134,15 +135,33 @@ export default function MenuPage() {
                     </p>
                 </div>
 
-                <div className="relative w-full sm:w-80">
-                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-stone-400" />
-                    <input
-                        type="text"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Search pizza name, vendor, or location..."
-                        className="w-full rounded-xl border border-stone-300 bg-white py-2.5 pr-3 pl-9 text-sm outline-none focus:border-orange-500"
-                    />
+                <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+                    <div className="relative w-full sm:w-72">
+                        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                        <input
+                            type="text"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder="Search pizza, category, or description..."
+                            className="w-full rounded-xl border border-stone-300 bg-white py-2.5 pr-3 pl-9 text-sm outline-none focus:border-orange-500"
+                        />
+                    </div>
+
+                    <div className="relative w-full sm:w-52">
+                        <ArrowUpDown className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                        <select
+                            aria-label="Sort menu items"
+                            value={sortBy}
+                            onChange={(e) => setSortBy(e.target.value)}
+                            className="w-full rounded-xl border border-stone-300 bg-white py-2.5 pr-3 pl-9 text-sm font-medium text-stone-700 outline-none focus:border-orange-500"
+                        >
+                            {SORT_OPTIONS.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                    {option.label}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
                 </div>
             </div>
 
@@ -178,7 +197,7 @@ export default function MenuPage() {
                         />
                     ))}
                 </div>
-            ) : filteredItems.length === 0 ? (
+            ) : items.length === 0 ? (
                 <div className="rounded-2xl border border-orange-100 bg-white p-12 text-center">
                     <p className="text-base font-bold text-stone-800">
                         No matching menu items found
@@ -190,7 +209,9 @@ export default function MenuPage() {
                         type="button"
                         onClick={() => {
                             setSearch("");
+                            setDebouncedSearch("");
                             setSelectedCategory("All");
+                            setSortBy("featured");
                         }}
                         className="mt-4 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700"
                     >
@@ -199,7 +220,7 @@ export default function MenuPage() {
                 </div>
             ) : (
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    {filteredItems.map((item, idx) => {
+                    {items.map((item, idx) => {
                         const id = item._id || item.id || idx;
                         const img = getItemImage(item);
                         const title = getItemTitle(item);
